@@ -1,0 +1,52 @@
+appId: com.knote.app
+productName: Knote
+directories:
+  buildResources: build
+  output: dist
+files:
+  - "!**/.vscode/*"
+  - "!src/*"
+  - "!dist/**"
+  - "!dist-*/**"
+  - "!design-system/**"
+  - "!electron.vite.config.{js,ts,mjs,cjs}"
+  - "!scripts/*"
+  - "!tsconfig*.json"
+  - "!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}"
+asarUnpack:
+  - resources/**
+fileAssociations:
+  - ext: pdf
+    name: PDF Document
+    description: Knote PDF Document
+    role: Editor
+win:
+  icon: build/icon.ico
+  executableName: Knote
+  signAndEditExecutable: false
+  target:
+    - nsis
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+mac:
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  artifactName: ${name}-${version}-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+linux:
+  category: Office
+  target:
+    - AppImage
