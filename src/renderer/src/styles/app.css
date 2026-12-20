@@ -8268,8 +8268,11 @@ body,
 
 /* Move Toast to top-center so it never collides with bottom Floating Dock */
 .toast {
-  top: 52px !important;
-  bottom: auto !important;
+  top: auto !important;
+  bottom: 20px !important;
+  right: 20px !important;
+  left: auto !important;
+  transform: none !important;
   background: var(--text) !important;
   color: var(--bg-surface) !important;
   border-radius: 999px !important;
@@ -13279,4 +13282,315 @@ body,
 .knote-quick-link-btn:hover {
   background: var(--gn-blue) !important;
   color: #ffffff !important;
+}
+
+
+/* =========================================================
+   v2.2.6 FIRST-RUN CLARITY & GUIDED BIDIRECTIONAL LINKING
+   ========================================================= */
+
+/* Empty Library Home 3-Step Visual Workflow Strip */
+.knote-home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 720px;
+  margin: 16px auto 18px;
+  text-align: left;
+}
+
+.knote-home-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.knote-home-step-num {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.knote-home-step strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+
+.knote-home-step p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 820px) {
+  .knote-home-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* In-Canvas Blank-Note Bidirectional Link Coach Card */
+.gn-tiptap-wrap {
+  position: relative;
+}
+
+.knote-empty-link-coach {
+  position: absolute;
+  top: calc(var(--paper-pad-y, 96px) + 54px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  z-index: 4;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.045) 0%, rgba(37, 99, 235, 0.02) 100%);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  color: var(--text);
+  user-select: none;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+[data-theme='dark'] .knote-empty-link-coach {
+  background: linear-gradient(180deg, rgba(96, 165, 250, 0.1) 0%, rgba(96, 165, 250, 0.04) 100%);
+  border-color: rgba(96, 165, 250, 0.25);
+}
+
+.knote-coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.knote-coach-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--gn-blue);
+}
+
+.knote-coach-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.knote-coach-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.knote-coach-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 13px;
+}
+
+.knote-coach-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.knote-coach-row strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.knote-coach-row code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--gn-blue);
+  font-size: 11.5px;
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.knote-coach-num {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--gn-blue);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.knote-coach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.knote-coach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.knote-coach-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--gn-blue);
+}
+
+.knote-coach-btn.primary {
+  background: var(--gn-blue);
+  border-color: var(--gn-blue);
+  color: #ffffff;
+}
+
+.knote-coach-btn.primary:hover {
+  background: var(--gn-blue-hover);
+  border-color: var(--gn-blue-hover);
+}
+
+/* Split Quick-Link Pill in Note Header */
+.knote-quick-link-split {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.knote-quick-link-split .knote-ql-main {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  padding-right: 6px !important;
+}
+
+.knote-quick-link-split .knote-ql-more {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-left: 1px solid rgba(37, 99, 235, 0.22) !important;
+  padding: 0 5px !important;
+  min-width: 22px;
+}
+
+.knote-ql-popover {
+  min-width: 224px;
+}
+
+.knote-empty-quick-create {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Prominent Top Link Guide Banner above PDF Canvas */
+.knote-link-guide-banner {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 14px;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.11), rgba(79, 91, 213, 0.13));
+  border-bottom: 1px solid rgba(37, 99, 235, 0.25);
+  color: var(--text);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+[data-theme='dark'] .knote-link-guide-banner {
+  background: linear-gradient(90deg, rgba(96, 165, 250, 0.18), rgba(129, 140, 248, 0.16));
+  border-bottom-color: rgba(96, 165, 250, 0.3);
+}
+
+.knote-link-guide-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gn-blue);
+  box-shadow: 0 0 0 3px var(--gn-blue-soft);
+  flex-shrink: 0;
+}
+
+.knote-link-guide-text {
+  line-height: 1.4;
+}
+
+.knote-link-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.knote-link-guide-btn:hover {
+  background: var(--bg-hover);
+}
+
+.knote-link-guide-btn.primary {
+  background: var(--gn-blue);
+  border-color: var(--gn-blue);
+  color: #ffffff;
+}
+
+.knote-link-guide-btn.primary:hover {
+  background: var(--gn-blue-hover);
+}
+
+.pdf-scroll-area.is-linking-guided .pdf-canvas-area {
+  cursor: crosshair;
+  outline: 2px dashed rgba(37, 99, 235, 0.45);
+  outline-offset: 3px;
 }

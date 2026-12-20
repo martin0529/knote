@@ -11,10 +11,12 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronLeft,
+  Crop,
   FileDown,
   FilePlus2,
   Folder,
   GraduationCap,
+  HelpCircle,
   Highlighter,
   Italic,
   Link2,
@@ -264,6 +266,8 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
   const [pageCount, setPageCount] = useState(1)
   const [showLinkNotePopover, setShowLinkNotePopover] = useState(false)
   const [linkNoteAnchor, setLinkNoteAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showQuickLinkMenu, setShowQuickLinkMenu] = useState(false)
+  const [quickLinkAnchor, setQuickLinkAnchor] = useState<{ top: number; left: number } | null>(null)
   const [showInsertPopover, setShowInsertPopover] = useState(false)
   const [showLayoutPopover, setShowLayoutPopover] = useState(false)
   const [layoutAnchor, setLayoutAnchor] = useState<{ top: number; left: number } | null>(null)
@@ -337,6 +341,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       showInsertPopover ||
       showPickerPopover ||
       showLinkNotePopover ||
+      showQuickLinkMenu ||
       showMathPopover ||
       showTextColorPopover ||
       showBgColorPopover ||
@@ -349,6 +354,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       setShowInsertPopover(false)
       setShowPickerPopover(false)
       setShowLinkNotePopover(false)
+      setShowQuickLinkMenu(false)
       setShowMathPopover(false)
       setShowTextColorPopover(false)
       setShowBgColorPopover(false)
@@ -360,6 +366,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
         setShowInsertPopover(false)
         setShowPickerPopover(false)
         setShowLinkNotePopover(false)
+        setShowQuickLinkMenu(false)
         setShowMathPopover(false)
         setShowTextColorPopover(false)
         setShowBgColorPopover(false)
@@ -377,6 +384,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     showInsertPopover,
     showPickerPopover,
     showLinkNotePopover,
+    showQuickLinkMenu,
     showMathPopover,
     showTextColorPopover,
     showBgColorPopover,
@@ -833,6 +841,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     setShowLayoutPopover(false)
     setShowMathPopover(false)
     setShowLinkNotePopover(false)
+    setShowQuickLinkMenu(false)
     setShowTextColorPopover(false)
     setShowBgColorPopover(false)
     setShowFontSizePopover(false)
@@ -860,6 +869,14 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     if (wasOpen) return
     setLinkNoteAnchor(computePopoverAnchor(el, 240, 220))
     setShowLinkNotePopover(true)
+  }
+
+  const toggleQuickLinkMenu = (el: HTMLElement) => {
+    const wasOpen = showQuickLinkMenu
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setQuickLinkAnchor(computePopoverAnchor(el, 232, 165))
+    setShowQuickLinkMenu(true)
   }
 
   const toggleLayoutPopover = (el: HTMLElement) => {
@@ -1983,15 +2000,75 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                 </div>
 
                 {filePath && fileName && (
-                  <button
-                    className="gn-word-btn knote-quick-link-btn"
-                    title={`一鍵連結至目前投影片第 ${currentPage} 頁（已選字會直接轉成連結，未選字則插入頁碼書籤）`}
-                    onMouseDown={keepFocus}
-                    onClick={insertCurrentPdfBookmark}
-                  >
-                    <ArrowUpRight size={12.5} />
-                    <span>連 p.{currentPage}</span>
-                  </button>
+                  <div className="popover-wrap knote-quick-link-split">
+                    <button
+                      type="button"
+                      className="gn-word-btn knote-quick-link-btn knote-ql-main"
+                      title={`一鍵連結至目前投影片第 ${currentPage} 頁（已選字會直接轉成連結，未選字則插入頁碼書籤）`}
+                      onMouseDown={keepFocus}
+                      onClick={insertCurrentPdfBookmark}
+                    >
+                      <ArrowUpRight size={12.5} />
+                      <span>連 p.{currentPage}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`gn-word-btn knote-quick-link-btn knote-ql-more ${showQuickLinkMenu ? 'active' : ''}`}
+                      aria-label="更多連結方式與教學"
+                      title="精準框選投影片區域或查看雙向連結教學"
+                      onMouseDown={keepFocus}
+                      onClick={(e) => toggleQuickLinkMenu(e.currentTarget)}
+                    >
+                      <ChevronDown size={11} />
+                    </button>
+                    {showQuickLinkMenu && quickLinkAnchor && (
+                      <div
+                        className="gn-nb-insert-popover gn-fixed-popover knote-ql-popover"
+                        style={{ top: `${quickLinkAnchor.top}px`, left: `${quickLinkAnchor.left}px` }}
+                      >
+                        <div className="gn-note-link-title">雙向連結操作</div>
+                        <button
+                          type="button"
+                          className="gn-note-link-opt"
+                          onMouseDown={keepFocus}
+                          onClick={() => {
+                            setShowQuickLinkMenu(false)
+                            window.dispatchEvent(new CustomEvent('lecturenote:start-box-link-from-note'))
+                          }}
+                        >
+                          <Crop size={13} style={{ color: 'var(--gn-blue)' }} />
+                          <span>精準框選投影片區域連結</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="gn-note-link-opt"
+                          onMouseDown={keepFocus}
+                          onClick={(e) => {
+                            setShowQuickLinkMenu(false)
+                            insertCurrentPdfBookmark(e)
+                          }}
+                        >
+                          <ArrowUpRight size={13} style={{ color: 'var(--gn-blue)' }} />
+                          <span>插入目前第 {currentPage} 頁書籤</span>
+                        </button>
+                        <div className="gn-insert-divider" />
+                        <button
+                          type="button"
+                          className="gn-note-link-opt"
+                          onMouseDown={keepFocus}
+                          onClick={() => {
+                            setShowQuickLinkMenu(false)
+                            window.dispatchEvent(
+                              new CustomEvent('knote:open-onboarding', { detail: { step: 3 } })
+                            )
+                          }}
+                        >
+                          <HelpCircle size={13} style={{ color: 'var(--text-secondary)' }} />
+                          <span>雙向連結圖解教學…</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <div className="popover-wrap">
@@ -2232,7 +2309,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                   isCheatSheet={isCheatSheet}
                   cheatSheetColumns={cheatSheetColumns}
                   onPageCountChange={setPageCount}
-                  placeholder="開始寫點什麼… 輸入 / 插入標題、表格、公式或速查表模板"
+                  placeholder="開始寫筆記… 反白文字可一鍵連結投影片，或輸入 / 插入表格、公式與速查表"
                   onChange={(html) => updateNotebookContent(html)}
                   onFocusEditor={() => setActiveEditorTarget('global')}
                   onJumpCrossPdf={onJumpCrossPdf}
@@ -2293,6 +2370,14 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
               <BookText size={22} style={{ color: 'var(--gn-blue)' }} />
               <h3>選擇或新建筆記</h3>
               <p>一份筆記可自由連結多份 PDF，也可像分頁一樣同時開啟多份</p>
+              <button
+                type="button"
+                className="gn-folder-save-btn knote-empty-quick-create"
+                onClick={submitCreateNotebook}
+              >
+                <Plus size={13} />
+                <span>立即為目前文件建立空白筆記</span>
+              </button>
             </div>
             {renderNotebookPickerBody()}
           </div>

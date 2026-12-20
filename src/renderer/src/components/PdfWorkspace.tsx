@@ -944,7 +944,54 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
       <div className="pdf-center-col">
         <PdfSearchBar pdfDoc={pdfDoc} onJumpToMatch={handleJumpToSearchMatch} />
 
-        <main ref={scrollAreaRef} className="pdf-scroll-area" onClick={() => selectNote(null)}>
+        {(pendingWordAnchor || pendingLinkTarget || mode === 'link') && (
+          <div className="knote-link-guide-banner" role="status" aria-live="polite">
+            <span className="knote-link-guide-dot" aria-hidden="true" />
+            {pendingWordAnchor ? (
+              <span className="knote-link-guide-text">
+                正在連結筆記「<strong>{pendingWordAnchor.text.slice(0, 18)}{pendingWordAnchor.text.length > 18 ? '…' : ''}</strong>」→ 請在下方投影片拖曳框選區域或反白文字
+              </span>
+            ) : pendingLinkTarget ? (
+              <>
+                <span className="knote-link-guide-text">
+                  已鎖定第 <strong>{pendingLinkTarget.page}</strong> 頁區域 → 在右側筆記反白文字綁定，或
+                </span>
+                <button
+                  type="button"
+                  className="knote-link-guide-btn primary"
+                  onClick={() => {
+                    if (!useNoteStore.getState().globalNoteOpen) toggleGlobalNote()
+                    window.setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('lecturenote:insert-pending-link-target'))
+                    }, useNoteStore.getState().globalNoteOpen ? 10 : 120)
+                  }}
+                >
+                  直接插入至筆記游標處
+                </button>
+              </>
+            ) : (
+              <span className="knote-link-guide-text">
+                框選連結模式：請在下方投影片拖曳框選要連結的段落或圖表區域
+              </span>
+            )}
+            <button
+              type="button"
+              className="knote-link-guide-btn"
+              onClick={() => {
+                cancelLinking()
+                if (mode !== 'select') setMode('select')
+              }}
+            >
+              取消 (Esc)
+            </button>
+          </div>
+        )}
+
+        <main
+          ref={scrollAreaRef}
+          className={`pdf-scroll-area ${pendingWordAnchor || pendingLinkTarget || mode === 'link' ? 'is-linking-guided' : ''}`}
+          onClick={() => selectNote(null)}
+        >
           {loadError && (
             <div style={{ color: 'var(--danger)', padding: 24, fontSize: 14 }}>
               讀取 PDF 失敗：{loadError}

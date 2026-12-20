@@ -148,16 +148,17 @@ export default function App() {
     confirmLabel: string
     onConfirm: () => void
   } | null>(null)
-  const [appVersion, setAppVersion] = useState('2.2.5')
+  const [appVersion, setAppVersion] = useState('2.2.6')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     state: 'idle',
-    currentVersion: '2.2.5'
+    currentVersion: '2.2.6'
   })
   const [createIntent, setCreateIntent] = useState<{
     kind: 'folder' | 'notebook'
     parentId?: string | null
     nonce: number
   } | null>(null)
+  const [onboardingStep, setOnboardingStep] = useState(0)
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
       return !window.localStorage.getItem('lecturenote_onboarded_v1')
@@ -170,6 +171,7 @@ export default function App() {
   const pendingPdfRef = useRef<PdfAnnotationDoc | null>(null)
   const pendingNbRef = useRef<NotebookDoc | null>(null)
   const sessionRestoredRef = useRef(false)
+  const creatingFirstNbRef = useRef(false)
 
   const openSettingsExclusive = useCallback(
     (tab: SettingsTab = 'general') => {
@@ -180,11 +182,15 @@ export default function App() {
     [setCommandPaletteOpen]
   )
 
-  const openOnboardingExclusive = useCallback(() => {
-    setCommandPaletteOpen(false)
-    setSettingsOpen(false)
-    setShowOnboarding(true)
-  }, [setCommandPaletteOpen])
+  const openOnboardingExclusive = useCallback(
+    (step = 0) => {
+      setCommandPaletteOpen(false)
+      setSettingsOpen(false)
+      setOnboardingStep(typeof step === 'number' ? step : 0)
+      setShowOnboarding(true)
+    },
+    [setCommandPaletteOpen]
+  )
 
   const dismissOnboarding = () => {
     setShowOnboarding(false)
@@ -209,9 +215,17 @@ export default function App() {
       const msg = (ev as CustomEvent<string>).detail
       if (typeof msg === 'string' && msg) showToast(msg)
     }
+    const onOpenOnboarding = (ev: Event) => {
+      const step = (ev as CustomEvent<{ step?: number }>).detail?.step ?? 0
+      openOnboardingExclusive(step)
+    }
     window.addEventListener('knote:notify', onNotify)
-    return () => window.removeEventListener('knote:notify', onNotify)
-  }, [showToast])
+    window.addEventListener('knote:open-onboarding', onOpenOnboarding)
+    return () => {
+      window.removeEventListener('knote:notify', onNotify)
+      window.removeEventListener('knote:open-onboarding', onOpenOnboarding)
+    }
+  }, [showToast, openOnboardingExclusive])
 
   // Subscribe to updater status & perform silent startup update check
   useEffect(() => {
@@ -366,6 +380,11 @@ export default function App() {
 
   useEffect(() => {
     refreshLibrary()
+    const onRefresh = () => {
+      refreshLibrary().catch(() => undefined)
+    }
+    window.addEventListener('knote:refresh-library', onRefresh)
+    return () => window.removeEventListener('knote:refresh-library', onRefresh)
   }, [refreshLibrary, isLoaded, viewingLibrary, standaloneNotebookOpen])
 
   const refreshBacklinks = useCallback(async () => {
@@ -399,25 +418,44 @@ export default function App() {
         typeof globalDoc === 'string' &&
         globalDoc.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0
 
-      if (!activeNotebook && list.length === 0 && hasLegacyGlobal) {
-        const curRecent = recentFiles.find(
-          (r) => filePath && r.filePath.toLowerCase() === filePath.toLowerCase()
-        )
-        const fallbackTitle = fileName
-          ? `${fileName.replace(/\.pdf$/i, '')} 筆記`
-          : '跨文件筆記'
-        const created = await window.api.createNotebook(
-          fallbackTitle,
-          curRecent?.folderId ?? null,
-          globalDoc
-        )
-        if (!cancelled) {
-          setActiveNotebook(created, false)
-          const updatedList = await window.api.listNotebooks()
+      if (
+        !activeNotebook &&
+        useNoteStore.getState().openNotebooks.length === 0 &&
+        list.length === 0 &&
+        !creatingFirstNbRef.current
+      ) {
+        creatingFirstNbRef.current = true
+        try {
+          const curRecent = recentFiles.find(
+            (r) => filePath && r.filePath.toLowerCase() === filePath.toLowerCase()
+          )
+          const curFolder = curRecent?.folderId
+            ? folders.find((f) => f.id === curRecent.folderId)
+            : undefined
+          const cleanPdfName = fileName ? fileName.replace(/\.pdf$/i, '') : ''
+          const fallbackTitle = curFolder?.name
+            ? `${curFolder.name} 筆記`
+            : cleanPdfName
+              ? `${cleanPdfName} 筆記`
+              : '我的第一份筆記'
+          const created = await window.api.createNotebook(
+            fallbackTitle,
+            curRecent?.folderId ?? null,
+            hasLegacyGlobal ? globalDoc : ''
+          )
           if (!cancelled) {
-            setNotebooks(updatedList)
-            setNotebooksList(updatedList)
+            setActiveNotebook(created, false)
+            const updatedList = await window.api.listNotebooks()
+            if (!cancelled) {
+              setNotebooks(updatedList)
+              setNotebooksList(updatedList)
+            }
+            if (!hasLegacyGlobal) {
+              showToast('已自動建立並排筆記，可直接打字或選字連結左側投影片')
+            }
           }
+        } finally {
+          creatingFirstNbRef.current = false
         }
       }
     }
@@ -433,8 +471,10 @@ export default function App() {
     filePath,
     globalDoc,
     recentFiles,
+    folders,
     setActiveNotebook,
-    setNotebooksList
+    setNotebooksList,
+    showToast
   ])
 
   const persistSessionSnapshot = useCallback(() => {
@@ -1506,6 +1546,7 @@ export default function App() {
       {showOnboarding && (
         <OnboardingModal
           vaultInfo={vaultInfo}
+          initialStep={onboardingStep}
           onChooseVaultFolder={handleChooseVaultFolder}
           onImportDocs={() => {
             dismissOnboarding()

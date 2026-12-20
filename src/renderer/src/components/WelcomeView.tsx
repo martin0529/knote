@@ -941,6 +941,29 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               支援一次批量匯入多份文件；按{' '}
               <kbd>{formatShortcutBinding(shortcuts.commandPalette, vaultInfo?.platform)}</kbd> 隨時快速搜尋與跳轉任何檔案與筆記。
             </div>
+            <div className="knote-home-steps" aria-label="三步驟快速上手">
+              <div className="knote-home-step">
+                <span className="knote-home-step-num">1</span>
+                <div>
+                  <strong>匯入 PDF / Word</strong>
+                  <p>拖放或批量匯入教材與文件，自動安全保存於本機 Vault</p>
+                </div>
+              </div>
+              <div className="knote-home-step">
+                <span className="knote-home-step-num">2</span>
+                <div>
+                  <strong>開啟並排 A4 筆記</strong>
+                  <p>點右上角「筆記」，自動建立 Word 規格 A4 或多欄速查表</p>
+                </div>
+              </div>
+              <div className="knote-home-step">
+                <span className="knote-home-step-num">3</span>
+                <div>
+                  <strong>一鍵雙向連結</strong>
+                  <p>筆記反白點「連第 N 頁」、投影片右鍵「連筆記」或框選圖表摘錄</p>
+                </div>
+              </div>
+            </div>
             <div className="arc-empty-actions">
               <button className="bento-pill-btn primary" onClick={() => onOpenDialog(null)}>
                 <FileText size={13} />
@@ -956,6 +979,17 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               >
                 <FilePlus2 size={13} />
                 <span>新增筆記</span>
+              </button>
+              <button
+                className="bento-pill-btn"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('knote:open-onboarding', { detail: { step: 0 } })
+                  )
+                }
+              >
+                <BookText size={13} />
+                <span>查看圖解教學</span>
               </button>
             </div>
           </div>

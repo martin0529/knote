@@ -662,58 +662,77 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       const cleanText = captured.text.trim()
       if (!cleanText) return
       const snippet = cleanText.slice(0, 36) + (cleanText.length > 36 ? '…' : '')
-      const wasOpen = useNoteStore.getState().globalNoteOpen
       setGlobalNoteOpen(true)
 
-      const performInsert = () => {
-        const st = useNoteStore.getState()
-        if (!st.activeNotebookId) {
-          window.dispatchEvent(
-            new CustomEvent('knote:notify', {
-              detail: '已開啟右側筆記，請先點「建立」或選擇一份筆記再插入連結'
+      const runAsync = async () => {
+        for (let i = 0; i < 30; i++) {
+          const st = useNoteStore.getState()
+          const hasEditor = Boolean(document.querySelector('.global-note-panel .ProseMirror'))
+          if (st.activeNotebookId && hasEditor) {
+            const linkId = st.addCrossPdfLink({
+              targetType: 'pdf',
+              pdfPath: filePath ?? undefined,
+              pdfName: fileName ?? undefined,
+              docHash: docHash ?? undefined,
+              page: pageNumber,
+              sourceText: snippet,
+              targetText: cleanText,
+              targetRects: captured.rects
             })
-          )
-          return
-        }
-        const linkId = st.addCrossPdfLink({
-          targetType: 'pdf',
-          pdfPath: filePath ?? undefined,
-          pdfName: fileName ?? undefined,
-          docHash: docHash ?? undefined,
-          page: pageNumber,
-          sourceText: snippet,
-          targetText: cleanText,
-          targetRects: captured.rects
-        })
-        window.dispatchEvent(
-          new CustomEvent<DocFormatEventDetail>('lecturenote:doc-format', {
-            detail: {
-              scope: 'global',
-              command: 'insertPageBookmark',
-              value: JSON.stringify({
-                linkId,
-                page: pageNumber,
-                pdfPath: filePath ?? undefined,
-                pdfName: fileName ?? undefined,
-                docHash: docHash ?? undefined,
-                label: snippet,
-                wrapSelection: true
+            window.dispatchEvent(
+              new CustomEvent<DocFormatEventDetail>('lecturenote:doc-format', {
+                detail: {
+                  scope: 'global',
+                  command: 'insertPageBookmark',
+                  value: JSON.stringify({
+                    linkId,
+                    page: pageNumber,
+                    pdfPath: filePath ?? undefined,
+                    pdfName: fileName ?? undefined,
+                    docHash: docHash ?? undefined,
+                    label: snippet,
+                    wrapSelection: true
+                  })
+                }
               })
+            )
+            window.dispatchEvent(
+              new CustomEvent('knote:notify', {
+                detail: `已將投影片文字雙向連結至筆記 (p.${pageNumber})`
+              })
+            )
+            return
+          }
+
+          if (i === 9 && !st.activeNotebookId) {
+            try {
+              const list = await window.api.listNotebooks()
+              const latestSt = useNoteStore.getState()
+              if (!latestSt.activeNotebookId) {
+                if (list.length > 0) {
+                  const loaded = await window.api.loadNotebook(list[0].id)
+                  if (loaded) {
+                    useNoteStore.getState().setActiveNotebook(loaded, false)
+                  }
+                } else {
+                  const fallbackTitle = fileName
+                    ? `${fileName.replace(/\.pdf$/i, '')} 筆記`
+                    : '我的第一份筆記'
+                  const created = await window.api.createNotebook(fallbackTitle, null, '')
+                  useNoteStore.getState().setActiveNotebook(created, false)
+                  window.dispatchEvent(new CustomEvent('knote:refresh-library'))
+                }
+              }
+            } catch {
+              // continue polling
             }
-          })
-        )
-        window.dispatchEvent(
-          new CustomEvent('knote:notify', {
-            detail: `已將投影片文字雙向連結至筆記 (p.${pageNumber})`
-          })
-        )
+          }
+
+          await new Promise((r) => window.setTimeout(r, 50))
+        }
       }
 
-      if (wasOpen && useNoteStore.getState().activeNotebookId) {
-        performInsert()
-      } else {
-        window.setTimeout(performInsert, 220)
-      }
+      void runAsync()
     },
     [setGlobalNoteOpen, filePath, fileName, docHash, pageNumber]
   )

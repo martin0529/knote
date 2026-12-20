@@ -23,6 +23,7 @@ import type { VaultInfo } from '@shared/types'
 
 interface OnboardingModalProps {
   vaultInfo: VaultInfo | null
+  initialStep?: number
   onChooseVaultFolder: () => void
   onImportDocs: () => void
   onClose: () => void
@@ -70,13 +71,20 @@ const GUIDE_STEPS: GuideStepMeta[] = [
 
 export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   vaultInfo,
+  initialStep = 0,
   onChooseVaultFolder,
   onImportDocs,
   onClose
 }) => {
-  const [stepIdx, setStepIdx] = useState(0)
-  const step = GUIDE_STEPS[stepIdx]
   const total = GUIDE_STEPS.length
+  const [stepIdx, setStepIdx] = useState(() =>
+    Math.max(0, Math.min(total - 1, initialStep ?? 0))
+  )
+  const step = GUIDE_STEPS[stepIdx]
+
+  useEffect(() => {
+    setStepIdx(Math.max(0, Math.min(total - 1, initialStep ?? 0)))
+  }, [initialStep, total])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -366,9 +374,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <div className="gn-guide-item">
                   <span className="gn-guide-num">3</span>
                   <div>
-                    <strong>框選圖表 → 自動附帶原頁連結</strong>
+                    <strong>框選圖表自動連結 · 隨時可取消連結</strong>
                     <p>
-                      用 <code>摘錄</code> 截圖「放入筆記」或拖進去後會自動記住原頁碼，隨時點圖片右上角「跳回第 N 頁」即可定位。
+                      用 <code>摘錄</code> 截圖「放入筆記」會自動記住原頁；想取消連結時，滑鼠移到投影片藍色連結框點右上角{' '}
+                      <code>×</code>（或對連結按右鍵選「取消連結」），即可移除標記並保留筆記文字。
                     </p>
                   </div>
                 </div>
@@ -469,14 +478,22 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             </button>
 
             {stepIdx < total - 1 ? (
-              <button
-                type="button"
-                className="gn-vault-btn primary"
-                onClick={() => setStepIdx((i) => Math.min(total - 1, i + 1))}
-              >
-                <span>下一步</span>
-                <ArrowRight size={13} />
-              </button>
+              <>
+                {stepIdx === 0 && (
+                  <button type="button" className="gn-vault-btn secondary" onClick={onImportDocs}>
+                    <FileText size={13} />
+                    <span>立即匯入文件</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="gn-vault-btn primary"
+                  onClick={() => setStepIdx((i) => Math.min(total - 1, i + 1))}
+                >
+                  <span>下一步</span>
+                  <ArrowRight size={13} />
+                </button>
+              </>
             ) : (
               <>
                 <button type="button" className="gn-vault-btn secondary" onClick={onImportDocs}>

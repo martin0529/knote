@@ -164,6 +164,16 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
   const [showBubbleNotes, setShowBubbleNotes] = useState(false)
   const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null)
   const [slashIdx, setSlashIdx] = useState(0)
+  const [isEditorEmpty, setIsEditorEmpty] = useState(
+    () => !value || !value.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()
+  )
+  const [coachDismissed, setCoachDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('knote_hide_link_coach') === '1'
+    } catch {
+      return false
+    }
+  })
   const [linkCtxMenu, setLinkCtxMenu] = useState<{
     x: number
     y: number
@@ -453,6 +463,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       }
     },
     onUpdate: ({ editor: ed }) => {
+      setIsEditorEmpty(ed.isEmpty)
       dirtyLocalRef.current = true
       if (htmlEmitTimerRef.current !== null) {
         window.clearTimeout(htmlEmitTimerRef.current)
@@ -682,10 +693,12 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       dirtyLocalRef.current = false
       lastHtmlRef.current = value
       editor.commands.setContent(normalizeLegacyHtml(value), { emitUpdate: false })
+      setIsEditorEmpty(editor.isEmpty)
       requestAnimationFrame(runA4Pagination)
     } else if (!dirtyLocalRef.current && value !== lastHtmlRef.current) {
       lastHtmlRef.current = value
       editor.commands.setContent(normalizeLegacyHtml(value), { emitUpdate: false })
+      setIsEditorEmpty(editor.isEmpty)
       requestAnimationFrame(runA4Pagination)
     }
   }, [editor, notebookId, value, runA4Pagination])
@@ -1140,6 +1153,76 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       editor.view.dispatch(tr)
     }
 
+    const onStartBoxLinkFromNote = () => {
+      if (!editor.state.selection.empty && startPendingLinkFromSelection()) {
+        window.dispatchEvent(
+          new CustomEvent('knote:notify', {
+            detail: '請在左側投影片拖曳框選要連結的區域'
+          })
+        )
+        return
+      }
+      useNoteStore.getState().setMode('link')
+    }
+
+    const onInsertPendingLinkTarget = () => {
+      const st = useNoteStore.getState()
+      const target = st.pendingLinkTarget
+      if (!target) return
+      const linkId = `xlink_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      const shortName = shortPdfLabel(st.fileName)
+      const label =
+        (target.text || '').trim().slice(0, 38) || `第 ${target.page} 頁重點區域`
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: 'crossPdfLink',
+            attrs: {
+              linkId,
+              page: target.page,
+              pdfPath: st.filePath || '',
+              pdfName: st.fileName || '',
+              docHash: st.docHash || '',
+              label,
+              badge: shortName ? `${shortName} · p.${target.page}` : `p.${target.page}`
+            }
+          },
+          { type: 'text', text: ' ' }
+        ])
+        .run()
+
+      if (st.activeNotebook) {
+        st.addCrossPdfLink({
+          id: linkId,
+          targetType: 'pdf',
+          pdfPath: st.filePath ?? undefined,
+          pdfName: st.fileName ?? undefined,
+          docHash: st.docHash ?? undefined,
+          page: target.page,
+          sourceText: label,
+          targetText: target.text,
+          targetRects: target.rects
+        })
+      } else {
+        st.addGlobalLink({
+          id: linkId,
+          page: target.page,
+          sourceText: label,
+          targetText: target.text,
+          targetRects: target.rects
+        })
+      }
+      st.setPendingLinkTarget(null)
+      st.setMode('select')
+      window.dispatchEvent(
+        new CustomEvent('knote:notify', {
+          detail: `已將第 ${target.page} 頁框選區域雙向連結至筆記`
+        })
+      )
+    }
+
     const onInsertCrop = (ev: Event) => {
       const detail = (
         ev as CustomEvent<{
@@ -1181,6 +1264,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
     window.addEventListener('lecturenote:finalize-anchor', onFinalize)
     window.addEventListener('lecturenote:unwrap-anchor', onUnwrap)
     window.addEventListener('lecturenote:unlink-global-link', onUnlinkGlobalLink)
+    window.addEventListener('lecturenote:start-box-link-from-note', onStartBoxLinkFromNote)
+    window.addEventListener('lecturenote:insert-pending-link-target', onInsertPendingLinkTarget)
     window.addEventListener('lecturenote:insert-crop', onInsertCrop)
     window.addEventListener('lecturenote:jump-to-note-anchor', onJumpToAnchor)
     return () => {
@@ -1188,6 +1273,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       window.removeEventListener('lecturenote:finalize-anchor', onFinalize)
       window.removeEventListener('lecturenote:unwrap-anchor', onUnwrap)
       window.removeEventListener('lecturenote:unlink-global-link', onUnlinkGlobalLink)
+      window.removeEventListener('lecturenote:start-box-link-from-note', onStartBoxLinkFromNote)
+      window.removeEventListener('lecturenote:insert-pending-link-target', onInsertPendingLinkTarget)
       window.removeEventListener('lecturenote:insert-crop', onInsertCrop)
       window.removeEventListener('lecturenote:jump-to-note-anchor', onJumpToAnchor)
     }
@@ -1642,6 +1729,131 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       onDrop={handleDrop}
     >
       <EditorContent editor={editor} />
+
+      {/* In-Canvas First-Use Bidirectional Link Coach Card (auto-hides on first keystroke!) */}
+      {isPdfLoaded && isEditorEmpty && !coachDismissed && !slashMenu && (
+        <div
+          className="knote-empty-link-coach"
+          contentEditable={false}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="knote-coach-head">
+            <div className="knote-coach-title">
+              <Link2 size={14} />
+              <span>筆記 ↔ 投影片 雙向連結 3 秒上手</span>
+            </div>
+            <button
+              type="button"
+              className="knote-coach-close"
+              aria-label="關閉連結提示"
+              title="隱藏提示（開始打字後也會自動收起）"
+              onClick={() => {
+                setCoachDismissed(true)
+                try {
+                  window.sessionStorage.setItem('knote_hide_link_coach', '1')
+                } catch {
+                  // ignore
+                }
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="knote-coach-rows">
+            <div className="knote-coach-row">
+              <span className="knote-coach-num">1</span>
+              <span>
+                <strong>筆記連投影片：</strong>打字後反白文字 → 點跳出的{' '}
+                <code>↗ 連第 {currentPage} 頁</code>（點 <code>▾</code> 可精準框選投影片區域）
+              </span>
+            </div>
+            <div className="knote-coach-row">
+              <span className="knote-coach-num">2</span>
+              <span>
+                <strong>投影片連筆記：</strong>在左側投影片反白文字按滑鼠右鍵 → 選「
+                <strong>連結到右側筆記</strong>」
+              </span>
+            </div>
+            <div className="knote-coach-row">
+              <span className="knote-coach-num">3</span>
+              <span>
+                <strong>摘錄圖表與取消連結：</strong>底部「摘錄」截圖自動帶回原頁；懸停連結框點{' '}
+                <code>×</code> 或按右鍵即可取消連結
+              </span>
+            </div>
+          </div>
+          <div className="knote-coach-actions">
+            <button
+              type="button"
+              className="knote-coach-btn primary"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const st = useNoteStore.getState()
+                if (!st.filePath || !st.fileName || !editor) return
+                const targetPage = st.currentPage || 1
+                const shortName = shortPdfLabel(st.fileName)
+                const linkId = st.addCrossPdfLink({
+                  targetType: 'pdf',
+                  pdfPath: st.filePath,
+                  pdfName: st.fileName,
+                  docHash: st.docHash ?? undefined,
+                  page: targetPage,
+                  sourceText: `${shortName} · p.${targetPage}`
+                })
+                editor
+                  .chain()
+                  .focus()
+                  .insertContent([
+                    {
+                      type: 'crossPdfLink',
+                      attrs: {
+                        linkId,
+                        page: targetPage,
+                        pdfPath: st.filePath,
+                        pdfName: st.fileName,
+                        docHash: st.docHash || '',
+                        label: `${shortName} · p.${targetPage}`,
+                        badge: '↗'
+                      }
+                    },
+                    { type: 'text', text: ' ' }
+                  ])
+                  .run()
+                window.dispatchEvent(
+                  new CustomEvent('knote:notify', {
+                    detail: `已插入第 ${targetPage} 頁雙向書籤，點擊藍底標籤可隨時跳回原頁！`
+                  })
+                )
+              }}
+            >
+              <ArrowUpRight size={13} />
+              <span>插入第 {currentPage} 頁書籤試試</span>
+            </button>
+            <button
+              type="button"
+              className="knote-coach-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => useNoteStore.getState().setMode('link')}
+            >
+              <Crop size={12.5} />
+              <span>框選投影片區域連結</span>
+            </button>
+            <button
+              type="button"
+              className="knote-coach-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('knote:open-onboarding', { detail: { step: 3 } })
+                )
+              }
+            >
+              <BookText size={12.5} />
+              <span>圖解教學</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Notion-style Floating Selection Bubble (Portal to body so scaled A4 transform never displaces it!) */}
       {selBubble &&

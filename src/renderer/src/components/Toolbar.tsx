@@ -387,16 +387,30 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   </button>
                 )}
                 {onOpenOnboarding && (
-                  <button
-                    type="button"
-                    className="shortcut-edit-link"
-                    onClick={() => {
-                      setShowShortcuts(false)
-                      onOpenOnboarding()
-                    }}
-                  >
-                    打開「如何開始」手把手教學…
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="shortcut-edit-link"
+                      onClick={() => {
+                        setShowShortcuts(false)
+                        window.dispatchEvent(
+                          new CustomEvent('knote:open-onboarding', { detail: { step: 3 } })
+                        )
+                      }}
+                    >
+                      雙向連結 3 招圖解教學…
+                    </button>
+                    <button
+                      type="button"
+                      className="shortcut-edit-link"
+                      onClick={() => {
+                        setShowShortcuts(false)
+                        onOpenOnboarding()
+                      }}
+                    >
+                      打開「如何開始」手把手教學…
+                    </button>
+                  </>
                 )}
               </div>
             )}
