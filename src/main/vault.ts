@@ -489,8 +489,12 @@ export class LocalVaultStorageProvider implements StorageProvider {
       const fileName = rec?.fileName || (fallbackPath ? path.basename(fallbackPath) : `${docHash}.pdf`)
       const annotations = this.loadAnnotations(docHash, vaultPdf, fileName)
       if (rec) {
-        rec.lastOpenedAt = Date.now()
-        this.saveLibrary(lib)
+        const now = Date.now()
+        if (now - (rec.lastOpenedAt || 0) >= 30_000) {
+          rec.lastOpenedAt = now
+          lib.updatedAt = now
+          writeJsonAtomic(this.libraryFilePath(), lib)
+        }
       }
       return {
         filePath: vaultPdf,

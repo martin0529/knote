@@ -8,9 +8,92 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:;"
     />
     <title>Knote</title>
+    <style>
+      html, body, #root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #f6f7f9;
+        color: #1e2433;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+      }
+      html[data-theme='dark'], html[data-theme='dark'] body, html[data-theme='dark'] #root {
+        background: #14171f;
+        color: #e6ebf5;
+      }
+      .kn-boot-splash {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        user-select: none;
+        animation: knSplashIn 0.22s ease-out both;
+      }
+      .kn-boot-logo {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #3b63f6 0%, #6366f1 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 28px rgba(59, 99, 246, 0.26);
+      }
+      .kn-boot-title {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .kn-boot-bar {
+        width: 120px;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(59, 99, 246, 0.16);
+        overflow: hidden;
+      }
+      .kn-boot-bar::after {
+        content: '';
+        display: block;
+        width: 45%;
+        height: 100%;
+        border-radius: 999px;
+        background: #3b63f6;
+        animation: knSplashSlide 1.05s ease-in-out infinite;
+      }
+      @keyframes knSplashIn {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes knSplashSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(260%); }
+      }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem('lecturenote_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="kn-boot-splash" aria-label="Knote loading">
+        <div class="kn-boot-logo">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#ffffff"/>
+          </svg>
+        </div>
+        <div class="kn-boot-title">Knote</div>
+        <div class="kn-boot-bar"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

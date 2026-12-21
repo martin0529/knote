@@ -1,6 +1,6 @@
 {
   "name": "knote",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "description": "Local-first PDF reading and cross-document note-taking studio",
   "main": "./out/main/index.js",
   "private": true,

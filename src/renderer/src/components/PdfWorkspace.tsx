@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import 'pdfjs-dist/web/pdf_viewer.css'
 import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist/types/src/display/api'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -8,13 +9,16 @@ import type { CourseFolder, HighlightRect } from '@shared/types'
 import { useNoteStore, type SearchMatch } from '../store/useNoteStore'
 import { PdfPageView } from './PdfPageView'
 import { NotesSidebar } from './NotesSidebar'
-import { GlobalNotePanel } from './GlobalNotePanel'
 import { LeftNavSidebar } from './LeftNavSidebar'
 import { PdfSearchBar } from './PdfSearchBar'
 import { StatusBar } from './StatusBar'
 import { PdfToolDock } from './PdfToolDock'
 import { matchesShortcut } from '../utils/shortcuts'
 import type { NoteTemplateKind } from '../utils/noteTemplates'
+
+const GlobalNotePanel = React.lazy(() =>
+  import('./GlobalNotePanel').then((m) => ({ default: m.GlobalNotePanel }))
+)
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -1027,16 +1031,18 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
       </div>
 
       {globalNoteOpen && (
-        <GlobalNotePanel
-          standalone={false}
-          folders={folders}
-          defaultFolderId={currentPdfFolderId ?? null}
-          onJumpCrossPdf={onJumpCrossPdf}
-          onSwitchNotebook={onSwitchNotebook}
-          onCreateNotebook={onCreateNotebook}
-          onOpenPdfDialog={onOpenDialog}
-          onNotify={onNotify}
-        />
+        <Suspense fallback={<div style={{ width: 420, background: 'var(--bg-surface)' }} />}>
+          <GlobalNotePanel
+            standalone={false}
+            folders={folders}
+            defaultFolderId={currentPdfFolderId ?? null}
+            onJumpCrossPdf={onJumpCrossPdf}
+            onSwitchNotebook={onSwitchNotebook}
+            onCreateNotebook={onCreateNotebook}
+            onOpenPdfDialog={onOpenDialog}
+            onNotify={onNotify}
+          />
+        </Suspense>
       )}
       {sidebarOpen && <NotesSidebar onJumpToPage={handleJumpToPage} />}
 

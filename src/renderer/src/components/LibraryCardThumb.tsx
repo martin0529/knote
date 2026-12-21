@@ -1,8 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react'
-import * as pdfjsLib from 'pdfjs-dist'
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+type PdfJsModule = typeof import('pdfjs-dist')
+let pdfjsPromise: Promise<PdfJsModule> | null = null
+
+async function loadPdfJs(): Promise<PdfJsModule> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+    ]).then(([pdfjsLib, workerMod]) => {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default
+      return pdfjsLib
+    })
+  }
+  return pdfjsPromise
+}
 
 // In-memory caches so switching folders / views is instant (0ms)
 const pdfThumbUrlCache = new Map<string, string>()
@@ -35,6 +47,7 @@ async function renderPdfPageOneDataUrl(filePath: string): Promise<string | null>
   const bytes = await window.api.readPdfFileBytes(filePath)
   if (!bytes || bytes.length === 0) return null
 
+  const pdfjsLib = await loadPdfJs()
   const loadingTask = pdfjsLib.getDocument({
     data: bytes,
     useSystemFonts: true,

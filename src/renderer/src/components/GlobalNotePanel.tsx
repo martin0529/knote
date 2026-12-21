@@ -54,7 +54,6 @@ import {
 import { A4NotebookEditor } from './A4NotebookEditor'
 import { FloatingImageCard } from './FloatingImageCard'
 import { WindowControls } from './WindowControls'
-import { renderFormulasToPngMap } from '../utils/formulaRasterizer'
 import { type NoteTemplateKind } from '../utils/noteTemplates'
 import { LayoutGrid } from 'lucide-react'
 
@@ -780,6 +779,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     if (!activeNotebook) return
     setExportingWord(true)
     try {
+      const { renderFormulasToPngMap } = await import('../utils/formulaRasterizer')
       const formulaImages = await renderFormulasToPngMap([activeNotebook.content])
       const res = await window.api.exportWord({
         fileName: activeNotebook.title || 'Knote',

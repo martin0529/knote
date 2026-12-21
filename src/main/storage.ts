@@ -62,7 +62,9 @@ export function getVaultProvider(): LocalVaultStorageProvider {
     activeProvider = new LocalVaultStorageProvider(vaultPath)
     // Seamless one-time zero-loss migration from legacy AppData storage
     activeProvider.migrateLegacyAppDataIfNeeded(app.getPath('userData'))
-    saveBootstrapVaultPath(vaultPath)
+    if (!fs.existsSync(getBootstrapPath())) {
+      saveBootstrapVaultPath(vaultPath)
+    }
   }
   return activeProvider
 }

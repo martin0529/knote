@@ -31,9 +31,6 @@ import {
   updateRecentMeta
 } from './storage'
 import { applyTitleBarTheme, getWindowChromeOptions } from './platform'
-import { createSampleLecturePdfBytes, exportAnnotatedPdfBytes } from './pdfExport'
-import { exportGlobalNoteToDocxBytes } from './docxExport'
-import { importTextOrWordFileToHtml, isSupportedImportFile } from './docImport'
 import {
   checkForUpdates,
   consumeJustUpdated,
@@ -162,15 +159,19 @@ function resolveUniqueExportPath(dir: string, baseName: string, ext: string): st
   return path.join(dir, `${safeBase}_${Date.now()}${ext}`)
 }
 
-function importManyPdfPaths(
+function isSupportedImportPath(filePath: string): boolean {
+  return /\.(pdf|docx|md|markdown|txt)$/i.test(filePath || '')
+}
+
+async function importManyPdfPaths(
   filePaths: string[],
   folderId?: string | null
-): BatchImportPdfsResult {
+): Promise<BatchImportPdfsResult> {
   const uniquePaths = Array.from(
     new Set(
       (filePaths || [])
         .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
-        .filter((p) => isSupportedImportFile(p))
+        .filter((p) => isSupportedImportPath(p))
     )
   )
   const importedPaths: string[] = []
@@ -200,6 +201,7 @@ function importManyPdfPaths(
           continue
         }
         const provider = getVaultProvider()
+        const { importTextOrWordFileToHtml } = await import('./docImport')
         const { title, html } = importTextOrWordFileToHtml(fp, (dataUrl) =>
           provider.externalizeDataUrl(dataUrl)
         )
@@ -316,6 +318,7 @@ function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('pdf:openSample', async (): Promise<OpenedPdfPayload> => {
+    const { createSampleLecturePdfBytes } = await import('./pdfExport')
     const bytes = await createSampleLecturePdfBytes()
     return importPdfBuffer(Buffer.from(bytes), 'Sample_Lecture_CS2310.pdf')
   })
@@ -566,6 +569,7 @@ function registerIpcHandlers(): void {
       }
 
       const origBytes = fs.readFileSync(req.pdfPath)
+      const { exportAnnotatedPdfBytes } = await import('./pdfExport')
       const outBytes = await exportAnnotatedPdfBytes(
         new Uint8Array(origBytes),
         req.annotations,
@@ -591,6 +595,7 @@ function registerIpcHandlers(): void {
       if (saveResult.canceled || !saveResult.filePath) {
         return { canceled: true }
       }
+      const { exportGlobalNoteToDocxBytes } = await import('./docxExport')
       const docxBytes = exportGlobalNoteToDocxBytes(
         baseName,
         req.globalDoc || '',
@@ -635,67 +640,73 @@ function registerIpcHandlers(): void {
       const recents = loadRecentFiles()
       const recentByPath = new Map(recents.map((r) => [r.filePath.toLowerCase(), r]))
 
-      for (const pdfPath of pdfPaths) {
-        const rec = recentByPath.get(pdfPath.toLowerCase())
-        const displayName = rec?.fileName || path.basename(pdfPath) || 'PDF'
-        try {
-          if (!pdfPath || !fs.existsSync(pdfPath)) {
-            failed.push({ name: displayName, error: '找不到原始 PDF 檔案' })
-            continue
+      if (pdfPaths.length > 0) {
+        const { exportAnnotatedPdfBytes } = await import('./pdfExport')
+        for (const pdfPath of pdfPaths) {
+          const rec = recentByPath.get(pdfPath.toLowerCase())
+          const displayName = rec?.fileName || path.basename(pdfPath) || 'PDF'
+          try {
+            if (!pdfPath || !fs.existsSync(pdfPath)) {
+              failed.push({ name: displayName, error: '找不到原始 PDF 檔案' })
+              continue
+            }
+            const origBytes = fs.readFileSync(pdfPath)
+            const docHash = rec?.docHash || computePdfHash(origBytes)
+            const annotations = loadAnnotations(docHash, pdfPath, displayName)
+            const hasMarginContent = Object.values(annotations.pageDocs || {}).some(
+              (html) =>
+                typeof html === 'string' &&
+                html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0
+            )
+            const includeMargin =
+              typeof req.includeMargin === 'boolean' ? req.includeMargin : hasMarginContent
+            const outBytes = await exportAnnotatedPdfBytes(
+              new Uint8Array(origBytes),
+              annotations,
+              includeMargin,
+              req.formulaImages,
+              readVaultAssetBuffer
+            )
+            const cleanBase = displayName.replace(/\.pdf$/i, '')
+            const outPath = resolveUniqueExportPath(outputDir, `${cleanBase}_annotated`, '.pdf')
+            fs.writeFileSync(outPath, outBytes)
+            exportedPaths.push(outPath)
+          } catch (err) {
+            failed.push({
+              name: displayName,
+              error: err instanceof Error ? err.message : String(err)
+            })
           }
-          const origBytes = fs.readFileSync(pdfPath)
-          const docHash = rec?.docHash || computePdfHash(origBytes)
-          const annotations = loadAnnotations(docHash, pdfPath, displayName)
-          const hasMarginContent = Object.values(annotations.pageDocs || {}).some(
-            (html) =>
-              typeof html === 'string' &&
-              html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0
-          )
-          const includeMargin =
-            typeof req.includeMargin === 'boolean' ? req.includeMargin : hasMarginContent
-          const outBytes = await exportAnnotatedPdfBytes(
-            new Uint8Array(origBytes),
-            annotations,
-            includeMargin,
-            req.formulaImages,
-            readVaultAssetBuffer
-          )
-          const cleanBase = displayName.replace(/\.pdf$/i, '')
-          const outPath = resolveUniqueExportPath(outputDir, `${cleanBase}_annotated`, '.pdf')
-          fs.writeFileSync(outPath, outBytes)
-          exportedPaths.push(outPath)
-        } catch (err) {
-          failed.push({
-            name: displayName,
-            error: err instanceof Error ? err.message : String(err)
-          })
         }
       }
 
-      for (const nbId of notebookIds) {
-        let nbTitle = nbId
-        try {
-          const nb = loadNotebook(nbId)
-          if (!nb) {
-            failed.push({ name: nbTitle, error: '找不到筆記資料' })
-            continue
+      if (notebookIds.length > 0) {
+        const { exportGlobalNoteToDocxBytes } = await import('./docxExport')
+        for (const nbId of notebookIds) {
+          let nbTitle = nbId
+          try {
+            const nb = loadNotebook(nbId)
+            if (!nb) {
+              failed.push({ name: nbTitle, error: '找不到筆記資料' })
+              continue
+            }
+            nbTitle = nb.title || '未命名筆記'
+            const docxBytes = exportGlobalNoteToDocxBytes(
+              nbTitle,
+              nb.content || '',
+              nb.images || [],
+              req.formulaImages,
+              readVaultAssetBuffer
+            )
+            const outPath = resolveUniqueExportPath(outputDir, nbTitle, '.docx')
+            fs.writeFileSync(outPath, docxBytes)
+            exportedPaths.push(outPath)
+          } catch (err) {
+            failed.push({
+              name: nbTitle,
+              error: err instanceof Error ? err.message : String(err)
+            })
           }
-          nbTitle = nb.title || '未命名筆記'
-          const docxBytes = exportGlobalNoteToDocxBytes(
-            nbTitle,
-            nb.content || '',
-            nb.images || [],
-            req.formulaImages,
-            readVaultAssetBuffer
-          )
-          const outPath = resolveUniqueExportPath(outputDir, nbTitle, '.docx')
-          fs.writeFileSync(outPath, docxBytes)
-          exportedPaths.push(outPath)
-        } catch (err) {
-          failed.push({
-            name: nbTitle,
-            error: err instanceof Error ? err.message : String(err)
-          })
         }
       }
 
@@ -797,12 +808,12 @@ function createWindow(): BrowserWindow {
       : {}),
     minWidth: 480,
     minHeight: 420,
-    show: !IS_SMOKE_TEST,
+    show: false,
     title: 'Knote',
     icon: iconPath,
     autoHideMenuBar: true,
     ...getWindowChromeOptions(),
-    backgroundColor: '#dde3ee',
+    backgroundColor: '#f6f7f9',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -812,8 +823,19 @@ function createWindow(): BrowserWindow {
   })
   mainWindowRef = mainWindow
 
-  if (!IS_SMOKE_TEST && winState.isMaximized) {
-    mainWindow.maximize()
+  if (!IS_SMOKE_TEST) {
+    let revealed = false
+    const revealWindow = () => {
+      if (revealed || mainWindow.isDestroyed()) return
+      revealed = true
+      if (winState.isMaximized) {
+        mainWindow.maximize()
+      }
+      mainWindow.show()
+    }
+    mainWindow.once('ready-to-show', revealWindow)
+    // Safety fallback so window always appears promptly even if first paint is delayed
+    setTimeout(revealWindow, 600)
   }
 
   // Persist window bounds cleanly on resize / move
@@ -1004,9 +1026,8 @@ function createWindow(): BrowserWindow {
         const result = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-            for (let i = 0; i < 30; i++) {
-              const root = document.getElementById('root');
-              if (root && root.innerHTML.trim().length > 0) break;
+            for (let i = 0; i < 60; i++) {
+              if (document.querySelector('.app-shell')) break;
               await wait(100);
             }
             const rootLen = document.getElementById('root')?.innerHTML.trim().length || 0;

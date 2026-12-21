@@ -79,7 +79,7 @@ export interface OpenTabState {
   filePath: string
   fileName: string
   docHash: string
-  pdfData: Uint8Array
+  pdfData: Uint8Array | null
   numPages: number
   currentPage: number
   scale: number
@@ -261,6 +261,7 @@ interface NoteStoreState {
 
   // Multi-tab & Document Actions
   openPdf: (payload: OpenedPdfPayload) => void
+  restoreLazyTabs: (entries: { filePath: string; fileName: string; docHash: string }[]) => void
   switchTab: (tabId: string) => void
   closeTab: (tabId: string) => void
   closeOtherTabs: (keepId?: string) => void
@@ -923,11 +924,39 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   openPdf: (payload) => {
     const state = get()
     const savedTabs = snapshotActiveTabIntoList(state)
-    const existing = savedTabs.find(
+    const existingIdx = savedTabs.findIndex(
       (t) => t.filePath.toLowerCase() === payload.filePath.toLowerCase()
     )
 
-    if (existing) {
+    if (existingIdx !== -1) {
+      const existing = savedTabs[existingIdx]
+      // If this tab was restored as a lazy stub (pdfData === null), hydrate it in place
+      if (!existing.pdfData) {
+        const hydratedTab: OpenTabState = {
+          ...existing,
+          fileName: payload.fileName,
+          docHash: payload.docHash,
+          pdfData: payload.data,
+          marginEnabled: payload.annotations.marginEnabled ?? false,
+          notes: payload.annotations.notes ?? [],
+          highlights: payload.annotations.highlights ?? [],
+          pageDocs: payload.annotations.pageDocs ?? {},
+          links: payload.annotations.links ?? [],
+          globalDoc: payload.annotations.globalDoc ?? '',
+          globalLinks: payload.annotations.globalLinks ?? [],
+          slideImages: payload.annotations.slideImages ?? [],
+          globalImages: payload.annotations.globalImages ?? [],
+          drawings: payload.annotations.drawings ?? [],
+          tapes: payload.annotations.tapes ?? []
+        }
+        const nextTabs = savedTabs.slice()
+        nextTabs[existingIdx] = hydratedTab
+        set({
+          tabs: nextTabs,
+          ...hydrateFromTab(hydratedTab)
+        })
+        return
+      }
       set({
         tabs: savedTabs,
         ...hydrateFromTab(existing)
@@ -965,6 +994,47 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     set({
       tabs: nextTabs,
       ...hydrateFromTab(newTab)
+    })
+  },
+
+  restoreLazyTabs: (entries) => {
+    if (!entries || entries.length === 0) return
+    set((state) => {
+      const existingPaths = new Set(state.tabs.map((t) => t.filePath.toLowerCase()))
+      const stubs: OpenTabState[] = []
+      for (const entry of entries) {
+        if (!entry.filePath) continue
+        const key = entry.filePath.toLowerCase()
+        if (existingPaths.has(key)) continue
+        existingPaths.add(key)
+        stubs.push({
+          id: makeId('tab'),
+          filePath: entry.filePath,
+          fileName: entry.fileName,
+          docHash: entry.docHash,
+          pdfData: null,
+          numPages: 0,
+          currentPage: 1,
+          scale: 1.15,
+          marginEnabled: false,
+          globalNoteOpen: false,
+          dirtyVersion: 0,
+          notes: [],
+          highlights: [],
+          pageDocs: {},
+          links: [],
+          globalDoc: '',
+          globalLinks: [],
+          slideImages: [],
+          globalImages: [],
+          drawings: [],
+          tapes: [],
+          past: [],
+          future: []
+        })
+      }
+      if (stubs.length === 0) return state
+      return { tabs: [...state.tabs, ...stubs] }
     })
   },
 
@@ -1936,7 +2006,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
 
   toAnnotationDoc: () => {
     const s = get()
-    if (!s.docHash || !s.fileName || !s.filePath) return null
+    if (!s.docHash || !s.fileName || !s.filePath || !s.pdfData) return null
     return {
       version: 1,
       docHash: s.docHash,

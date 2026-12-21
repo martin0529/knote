@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type {
   BatchImportPdfsResult,
@@ -14,17 +14,28 @@ import type {
 } from '@shared/types'
 import { useNoteStore } from './store/useNoteStore'
 import { ArcSidebar } from './components/ArcSidebar'
-import { CommandPalette } from './components/CommandPalette'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { WelcomeView } from './components/WelcomeView'
 import { Toolbar } from './components/Toolbar'
-import { PdfWorkspace } from './components/PdfWorkspace'
-import { GlobalNotePanel } from './components/GlobalNotePanel'
-import { OnboardingModal } from './components/OnboardingModal'
-import { SettingsModal, type SettingsTab } from './components/SettingsModal'
+import type { SettingsTab } from './components/SettingsModal'
 import { buildCheatSheetTemplateHtml, type NoteTemplateKind } from './utils/noteTemplates'
-import { renderFormulasToPngMap } from './utils/formulaRasterizer'
 import { matchesShortcut } from './utils/shortcuts'
+
+const PdfWorkspace = React.lazy(() =>
+  import('./components/PdfWorkspace').then((m) => ({ default: m.PdfWorkspace }))
+)
+const GlobalNotePanel = React.lazy(() =>
+  import('./components/GlobalNotePanel').then((m) => ({ default: m.GlobalNotePanel }))
+)
+const SettingsModal = React.lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+)
+const OnboardingModal = React.lazy(() =>
+  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+)
+const CommandPalette = React.lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+)
 
 interface SavedSession {
   openPdfPaths: string[]
@@ -43,6 +54,9 @@ const SESSION_STORAGE_KEY = 'knote_session_v1'
 export default function App() {
   const {
     isLoaded,
+    activeTabId,
+    pdfData,
+    commandPaletteOpen,
     viewingLibrary,
     standaloneNotebookOpen,
     activeNotebook,
@@ -63,6 +77,7 @@ export default function App() {
     accentTheme,
     arcFrameTint,
     openPdf,
+    restoreLazyTabs,
     switchTab,
     showLibrary,
     setLibraryNav,
@@ -86,6 +101,9 @@ export default function App() {
   } = useNoteStore(
     useShallow((s) => ({
       isLoaded: s.isLoaded,
+      activeTabId: s.activeTabId,
+      pdfData: s.pdfData,
+      commandPaletteOpen: s.commandPaletteOpen,
       viewingLibrary: s.viewingLibrary,
       standaloneNotebookOpen: s.standaloneNotebookOpen,
       activeNotebook: s.activeNotebook,
@@ -106,6 +124,7 @@ export default function App() {
       accentTheme: s.accentTheme,
       arcFrameTint: s.arcFrameTint,
       openPdf: s.openPdf,
+      restoreLazyTabs: s.restoreLazyTabs,
       switchTab: s.switchTab,
       showLibrary: s.showLibrary,
       setLibraryNav: s.setLibraryNav,
@@ -148,10 +167,10 @@ export default function App() {
     confirmLabel: string
     onConfirm: () => void
   } | null>(null)
-  const [appVersion, setAppVersion] = useState('2.2.6')
+  const [appVersion, setAppVersion] = useState('2.2.7')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     state: 'idle',
-    currentVersion: '2.2.6'
+    currentVersion: '2.2.7'
   })
   const [createIntent, setCreateIntent] = useState<{
     kind: 'folder' | 'notebook'
@@ -595,6 +614,38 @@ export default function App() {
     [openPdf, showToast, refreshLibrary]
   )
 
+  // On-demand lazy tab hydration: when switching to a restored stub tab (pdfData === null), load its bytes & annotations once
+  const hydratingTabRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (viewingLibrary || standaloneNotebookOpen) return
+    if (!activeTabId || pdfData || !filePath) return
+    if (hydratingTabRef.current === activeTabId) return
+    hydratingTabRef.current = activeTabId
+    let cancelled = false
+    const targetPath = filePath
+    const targetHash = docHash
+    const loader = targetHash
+      ? window.api.openPdfByHash(targetHash, targetPath)
+      : window.api.openPdfPath(targetPath)
+    loader
+      .then((payload) => {
+        if (cancelled) return
+        if (payload) {
+          openPdf(payload)
+        } else {
+          showToast('找不到該 PDF 檔案，可能已被移動或刪除。')
+        }
+      })
+      .finally(() => {
+        if (hydratingTabRef.current === activeTabId) {
+          hydratingTabRef.current = null
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [viewingLibrary, standaloneNotebookOpen, activeTabId, pdfData, filePath, docHash, openPdf, showToast])
+
   useEffect(() => {
     let cancelled = false
     window.api
@@ -606,7 +657,7 @@ export default function App() {
           await handleOpenPath(launchPath)
           return
         }
-        // Restore previous workspace session if available and vault has data
+        // Restore previous workspace session lazily (only load active PDF bytes on boot; background tabs hydrate on click)
         try {
           const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
           if (!raw) {
@@ -616,6 +667,14 @@ export default function App() {
           const saved = JSON.parse(raw) as Partial<SavedSession>
           const lib = await window.api.getLibraryData()
           if (cancelled) return
+          // Populate library state immediately from this single IPC call
+          setRecentFiles(lib.recentFiles)
+          setFolders(lib.folders)
+          setNotebooks(lib.notebooks ?? [])
+          setNotebooksList(lib.notebooks ?? [])
+          setStorageModeState(lib.settings.storageMode)
+          if (lib.vault) setVaultInfo(lib.vault)
+
           const hasVaultContent = lib.recentFiles.length > 0 || (lib.notebooks?.length ?? 0) > 0
           if (!hasVaultContent) {
             sessionRestoredRef.current = true
@@ -624,45 +683,66 @@ export default function App() {
           if (saved.libraryNav && (saved.libraryNav === 'all' || saved.libraryNav === 'starred' || lib.folders.some((f) => f.id === saved.libraryNav))) {
             setLibraryNav(saved.libraryNav)
           }
-          const validPaths = new Set(lib.recentFiles.map((r) => r.filePath.toLowerCase()))
-          const toOpen = (saved.openPdfPaths ?? []).filter((p) => validPaths.has(p.toLowerCase()))
-          for (const p of toOpen) {
-            if (cancelled) return
-            const payload = await window.api.openPdfPath(p)
-            if (payload) openPdf(payload)
+
+          const recentByPath = new Map(lib.recentFiles.map((r) => [r.filePath.toLowerCase(), r]))
+          const toOpenEntries = (saved.openPdfPaths ?? [])
+            .map((p) => recentByPath.get(p.toLowerCase()))
+            .filter((r): r is RecentFileEntry => Boolean(r))
+
+          // Register all previously open PDF tabs instantly as lightweight lazy stubs (0 disk reads)
+          if (toOpenEntries.length > 0) {
+            restoreLazyTabs(
+              toOpenEntries.map((r) => ({
+                filePath: r.filePath,
+                fileName: r.fileName,
+                docHash: r.docHash
+              }))
+            )
           }
-          if (saved.activePdfPath) {
-            const matchTab = useNoteStore
-              .getState()
-              .tabs.find((t) => t.filePath.toLowerCase() === saved.activePdfPath!.toLowerCase())
-            if (matchTab) {
-              switchTab(matchTab.id)
-              if (typeof saved.scale === 'number' && saved.scale >= 0.15 && saved.scale <= 3.0) {
-                setScale(saved.scale)
-              }
-              if (typeof saved.activePage === 'number' && saved.activePage > 1) {
-                setPendingCrossJump({
-                  pdfPath: matchTab.filePath,
-                  docHash: matchTab.docHash,
-                  page: saved.activePage
-                })
+
+          // Only read full PDF bytes on startup if the user was actively viewing a PDF
+          if (saved.viewKind === 'pdf' && saved.activePdfPath) {
+            const activeRec = recentByPath.get(saved.activePdfPath.toLowerCase())
+            if (activeRec) {
+              const payload = activeRec.docHash
+                ? await window.api.openPdfByHash(activeRec.docHash, activeRec.filePath)
+                : await window.api.openPdfPath(activeRec.filePath)
+              if (cancelled) return
+              if (payload) {
+                openPdf(payload)
+                if (typeof saved.scale === 'number' && saved.scale >= 0.15 && saved.scale <= 3.0) {
+                  setScale(saved.scale)
+                }
+                if (typeof saved.activePage === 'number' && saved.activePage > 1) {
+                  setPendingCrossJump({
+                    pdfPath: payload.filePath,
+                    docHash: payload.docHash,
+                    page: saved.activePage
+                  })
+                }
+                if (saved.globalNoteOpen) setGlobalNoteOpen(true)
               }
             }
           }
+
           const validNbIds = new Set((lib.notebooks ?? []).map((n) => n.id))
-          for (const nbId of (saved.openNotebookIds ?? []).filter((id) => validNbIds.has(id))) {
+          const nbIdsToLoad = (saved.openNotebookIds ?? []).filter((id) => validNbIds.has(id))
+          if (nbIdsToLoad.length > 0) {
+            const loadedNbs = await Promise.all(
+              nbIdsToLoad.map((nbId) => window.api.loadNotebook(nbId).catch(() => null))
+            )
             if (cancelled) return
-            const loaded = await window.api.loadNotebook(nbId)
-            if (loaded) setActiveNotebook(loaded, false)
+            for (const loaded of loadedNbs) {
+              if (loaded) setActiveNotebook(loaded, false)
+            }
           }
           if (saved.activeNotebookId && validNbIds.has(saved.activeNotebookId)) {
             const loaded = await window.api.loadNotebook(saved.activeNotebookId)
+            if (cancelled) return
             if (loaded) setActiveNotebook(loaded, saved.viewKind === 'notebook')
           }
           if (saved.viewKind === 'library') {
             showLibrary()
-          } else if (saved.viewKind === 'pdf') {
-            if (saved.globalNoteOpen) setGlobalNoteOpen(true)
           }
         } catch {
           // ignore corrupted session snapshot
@@ -786,7 +866,9 @@ export default function App() {
           )
         }
         const formulaImages =
-          formulaSources.length > 0 ? await renderFormulasToPngMap(formulaSources) : undefined
+          formulaSources.length > 0
+            ? await (await import('./utils/formulaRasterizer')).renderFormulasToPngMap(formulaSources)
+            : undefined
 
         const res = await window.api.batchExport({
           pdfPaths,
@@ -1157,6 +1239,7 @@ export default function App() {
         ...Object.values(doc.pageDocs || {}),
         ...doc.notes.map((n) => n.content)
       ]
+      const { renderFormulasToPngMap } = await import('./utils/formulaRasterizer')
       const formulaImages = await renderFormulasToPngMap(sources)
 
       const res = await window.api.exportPdf({
@@ -1431,19 +1514,21 @@ export default function App() {
 
         <div className="arc-window">
           {showStandaloneNb ? (
-            <GlobalNotePanel
-              standalone
-              platform={vaultInfo?.platform}
-              folders={folders}
-              defaultFolderId={activeNotebook?.folderId ?? currentPdfFolderId}
-              onJumpCrossPdf={handleJumpCrossPdf}
-              onSwitchNotebook={(id, st) => handleOpenNotebook(id, st)}
-              onCreateNotebook={(title, folderId, template) =>
-                handleCreateNotebook(title, folderId ?? null, true, template)
-              }
-              onOpenPdfDialog={() => handleOpenDialog(null)}
-              onNotify={showToast}
-            />
+            <Suspense fallback={<div style={{ flex: 1, background: 'var(--bg-surface)' }} />}>
+              <GlobalNotePanel
+                standalone
+                platform={vaultInfo?.platform}
+                folders={folders}
+                defaultFolderId={activeNotebook?.folderId ?? currentPdfFolderId}
+                onJumpCrossPdf={handleJumpCrossPdf}
+                onSwitchNotebook={(id, st) => handleOpenNotebook(id, st)}
+                onCreateNotebook={(title, folderId, template) =>
+                  handleCreateNotebook(title, folderId ?? null, true, template)
+                }
+                onOpenPdfDialog={() => handleOpenDialog(null)}
+                onNotify={showToast}
+              />
+            </Suspense>
           ) : showWorkspace ? (
             <>
               <Toolbar
@@ -1455,20 +1540,22 @@ export default function App() {
                 onOpenOnboarding={openOnboardingExclusive}
                 exporting={exporting}
               />
-              <PdfWorkspace
-                folders={folders}
-                currentPdfFolderId={currentPdfFolderId}
-                onOpenDialog={() => handleOpenDialog(null)}
-                onExportPdf={handleExportPdf}
-                onDropPdfFiles={(files) => handleDropPdfFiles(files, null)}
-                onJumpCrossPdf={handleJumpCrossPdf}
-                onSwitchNotebook={(id, st) => handleOpenNotebook(id, st)}
-                onCreateNotebook={(title, folderId, template) =>
-                  handleCreateNotebook(title, folderId ?? null, false, template)
-                }
-                onOpenBacklinkNotebook={handleOpenBacklinkNotebook}
-                onNotify={showToast}
-              />
+              <Suspense fallback={<div style={{ flex: 1, background: 'var(--bg-canvas)' }} />}>
+                <PdfWorkspace
+                  folders={folders}
+                  currentPdfFolderId={currentPdfFolderId}
+                  onOpenDialog={() => handleOpenDialog(null)}
+                  onExportPdf={handleExportPdf}
+                  onDropPdfFiles={(files) => handleDropPdfFiles(files, null)}
+                  onJumpCrossPdf={handleJumpCrossPdf}
+                  onSwitchNotebook={(id, st) => handleOpenNotebook(id, st)}
+                  onCreateNotebook={(title, folderId, template) =>
+                    handleCreateNotebook(title, folderId ?? null, false, template)
+                  }
+                  onOpenBacklinkNotebook={handleOpenBacklinkNotebook}
+                  onNotify={showToast}
+                />
+              </Suspense>
             </>
           ) : (
             <WelcomeView
@@ -1503,23 +1590,27 @@ export default function App() {
         </div>
       </div>
 
-      <CommandPalette
-        recentFiles={recentFiles}
-        folders={folders}
-        notebooks={notebooks}
-        platform={vaultInfo?.platform}
-        onOpenDialog={() => handleOpenDialog(null)}
-        onOpenRecent={handleOpenPath}
-        onOpenNotebook={(id, st) => handleOpenNotebook(id, st)}
-        onRequestCreateNotebook={() =>
-          setCreateIntent({ kind: 'notebook', parentId: null, nonce: Date.now() })
-        }
-        onRequestCreateFolder={() =>
-          setCreateIntent({ kind: 'folder', parentId: null, nonce: Date.now() })
-        }
-        onExportPdf={handleExportPdf}
-        onOpenSettings={openSettingsExclusive}
-      />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            recentFiles={recentFiles}
+            folders={folders}
+            notebooks={notebooks}
+            platform={vaultInfo?.platform}
+            onOpenDialog={() => handleOpenDialog(null)}
+            onOpenRecent={handleOpenPath}
+            onOpenNotebook={(id, st) => handleOpenNotebook(id, st)}
+            onRequestCreateNotebook={() =>
+              setCreateIntent({ kind: 'notebook', parentId: null, nonce: Date.now() })
+            }
+            onRequestCreateFolder={() =>
+              setCreateIntent({ kind: 'folder', parentId: null, nonce: Date.now() })
+            }
+            onExportPdf={handleExportPdf}
+            onOpenSettings={openSettingsExclusive}
+          />
+        </Suspense>
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDialog)}
@@ -1530,30 +1621,36 @@ export default function App() {
         onCancel={() => setConfirmDialog(null)}
       />
 
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        appVersion={appVersion}
-        vaultInfo={vaultInfo}
-        updateStatus={updateStatus}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateStatusChange={setUpdateStatus}
-        onChooseVaultFolder={handleChooseVaultFolder}
-        onOpenVaultInExplorer={handleOpenVaultInExplorer}
-        onNotify={showToast}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            initialTab={settingsTab}
+            appVersion={appVersion}
+            vaultInfo={vaultInfo}
+            updateStatus={updateStatus}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateStatusChange={setUpdateStatus}
+            onChooseVaultFolder={handleChooseVaultFolder}
+            onOpenVaultInExplorer={handleOpenVaultInExplorer}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
 
       {showOnboarding && (
-        <OnboardingModal
-          vaultInfo={vaultInfo}
-          initialStep={onboardingStep}
-          onChooseVaultFolder={handleChooseVaultFolder}
-          onImportDocs={() => {
-            dismissOnboarding()
-            handleOpenDialog(null)
-          }}
-          onClose={dismissOnboarding}
-        />
+        <Suspense fallback={null}>
+          <OnboardingModal
+            vaultInfo={vaultInfo}
+            initialStep={onboardingStep}
+            onChooseVaultFolder={handleChooseVaultFolder}
+            onImportDocs={() => {
+              dismissOnboarding()
+              handleOpenDialog(null)
+            }}
+            onClose={dismissOnboarding}
+          />
+        </Suspense>
       )}
 
       {toast && (
