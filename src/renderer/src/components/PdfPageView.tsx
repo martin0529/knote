@@ -391,13 +391,6 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
     return () => window.clearTimeout(t)
   }, [scale])
 
-  useEffect(() => {
-    if (mode !== 'crop') {
-      setCropDraft(null)
-      setCropReady(null)
-    }
-  }, [mode])
-
   const pageWidth = Math.round(baseWidth * scale)
   const pageHeight = Math.round(baseHeight * scale)
   const marginWidth = marginEnabled ? Math.round(pageWidth * MARGIN_EXTRA_RATIO) : 0
@@ -419,6 +412,13 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
     linkingFromMarginPage !== null ||
     Boolean(pendingWordAnchor) ||
     mode === 'link'
+
+  useEffect(() => {
+    if (mode !== 'crop' || isLinkingActive) {
+      setCropDraft(null)
+      setCropReady(null)
+    }
+  }, [mode, isLinkingActive])
 
   useEffect(() => {
     if (mode !== 'select' || isLinkingActive) {
@@ -1004,11 +1004,121 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
     window.addEventListener('pointerup', onUp)
   }
 
-  // PointerDown handler supporting BOTH 'crop' box AND drawing a target box in 'link' mode (for diagrams/images/boxes!)
+  // PointerDown handler: linking ALWAYS takes priority over Crop/drawing tools so they never collide!
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return
     const canvasArea = canvasAreaRef.current
     if (!canvasArea) return
+
+    // Mode Link: Linking a Box / Diagram / Non-Text Region on Slide!
+    // Always capture the exact user-drawn geometric box or clicked span cleanly — never leak cross-column native DOM selection!
+    if (isLinkingActive) {
+      e.preventDefault()
+      window.getSelection()?.removeAllRanges()
+      const rect = canvasArea.getBoundingClientRect()
+      const startX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+      const startY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+      let latest: HighlightRect = { xRatio: startX, yRatio: startY, widthRatio: 0, heightRatio: 0 }
+      let dragged = false
+
+      const extractTextInsideBox = (box: HighlightRect): string => {
+        const textLayerEl = textLayerRef.current
+        if (!textLayerEl || rect.width <= 0 || rect.height <= 0) return ''
+        const boxLeft = box.xRatio
+        const boxTop = box.yRatio
+        const boxRight = box.xRatio + box.widthRatio
+        const boxBottom = box.yRatio + box.heightRatio
+
+        const matched: { x: number; y: number; text: string }[] = []
+        textLayerEl.querySelectorAll('span').forEach((span) => {
+          const raw = (span.textContent || '').trim()
+          if (!raw) return
+          const sr = span.getBoundingClientRect()
+          if (sr.width < 1 || sr.height < 1) return
+          const sx1 = (sr.left - rect.left) / rect.width
+          const sy1 = (sr.top - rect.top) / rect.height
+          const sx2 = (sr.right - rect.left) / rect.width
+          const sy2 = (sr.bottom - rect.top) / rect.height
+          const cx = (sx1 + sx2) / 2
+          const cy = (sy1 + sy2) / 2
+          const centerInside = cx >= boxLeft && cx <= boxRight && cy >= boxTop && cy <= boxBottom
+
+          const ix = Math.max(0, Math.min(boxRight, sx2) - Math.max(boxLeft, sx1))
+          const iy = Math.max(0, Math.min(boxBottom, sy2) - Math.max(boxTop, sy1))
+          const overlapRatio = (ix * iy) / Math.max(1e-6, (sx2 - sx1) * (sy2 - sy1))
+          if (centerInside || overlapRatio >= 0.35) {
+            matched.push({ x: sx1, y: sy1, text: raw })
+          }
+        })
+
+        matched.sort((a, b) => (Math.abs(a.y - b.y) > 0.012 ? a.y - b.y : a.x - b.x))
+        return matched.map((m) => m.text).join(' ').replace(/\s+/g, ' ').trim()
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        const curX = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
+        const curY = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
+        const w = Math.abs(curX - startX)
+        const h = Math.abs(curY - startY)
+        if (!dragged && w * rect.width < 10 && h * rect.height < 10) return
+        dragged = true
+        latest = {
+          xRatio: Math.min(startX, curX),
+          yRatio: Math.min(startY, curY),
+          widthRatio: w,
+          heightRatio: h
+        }
+        setLinkBoxDraft(latest)
+      }
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        setLinkBoxDraft(null)
+        if (dragged && (latest.widthRatio * rect.width >= 10 || latest.heightRatio * rect.height >= 10)) {
+          linkBoxDraggedRef.current = true
+          window.setTimeout(() => {
+            linkBoxDraggedRef.current = false
+          }, 120)
+          const boxText = extractTextInsideBox(latest)
+          completeArrowTarget(
+            Math.min(0.99, latest.xRatio + latest.widthRatio),
+            latest.yRatio + latest.heightRatio / 2,
+            boxText || `第 ${pageNumber} 頁框選區域`,
+            [latest]
+          )
+          return
+        }
+
+        // Single click in link mode on a text span -> link strictly that single span!
+        const hitSpan = (document.elementsFromPoint(ev.clientX, ev.clientY) as HTMLElement[]).find(
+          (el) => el.tagName === 'SPAN' && textLayerRef.current?.contains(el) && (el.textContent || '').trim()
+        )
+        if (hitSpan) {
+          const sr = hitSpan.getBoundingClientRect()
+          const singleRect: HighlightRect = {
+            xRatio: Math.max(0, (sr.left - rect.left) / rect.width),
+            yRatio: Math.max(0, (sr.top - rect.top) / rect.height),
+            widthRatio: Math.min(1, sr.width / rect.width),
+            heightRatio: Math.min(1, sr.height / rect.height)
+          }
+          linkBoxDraggedRef.current = true
+          window.setTimeout(() => {
+            linkBoxDraggedRef.current = false
+          }, 120)
+          completeArrowTarget(
+            Math.min(0.99, singleRect.xRatio + singleRect.widthRatio),
+            singleRect.yRatio + singleRect.heightRatio / 2,
+            (hitSpan.textContent || '').trim(),
+            [singleRect]
+          )
+        }
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      return
+    }
 
     // Mode 0: Lightweight Pen Freehand Drawing
     if (mode === 'pen') {
@@ -1288,115 +1398,6 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
       return
-    }
-
-    // Mode 2: Linking a Box / Diagram / Non-Text Region on Slide!
-    // Always capture the exact user-drawn geometric box or clicked span cleanly — never leak cross-column native DOM selection!
-    if (isLinkingActive) {
-      e.preventDefault()
-      window.getSelection()?.removeAllRanges()
-      const rect = canvasArea.getBoundingClientRect()
-      const startX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-      const startY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-      let latest: HighlightRect = { xRatio: startX, yRatio: startY, widthRatio: 0, heightRatio: 0 }
-      let dragged = false
-
-      const extractTextInsideBox = (box: HighlightRect): string => {
-        const textLayerEl = textLayerRef.current
-        if (!textLayerEl || rect.width <= 0 || rect.height <= 0) return ''
-        const boxLeft = box.xRatio
-        const boxTop = box.yRatio
-        const boxRight = box.xRatio + box.widthRatio
-        const boxBottom = box.yRatio + box.heightRatio
-
-        const matched: { x: number; y: number; text: string }[] = []
-        textLayerEl.querySelectorAll('span').forEach((span) => {
-          const raw = (span.textContent || '').trim()
-          if (!raw) return
-          const sr = span.getBoundingClientRect()
-          if (sr.width < 1 || sr.height < 1) return
-          const sx1 = (sr.left - rect.left) / rect.width
-          const sy1 = (sr.top - rect.top) / rect.height
-          const sx2 = (sr.right - rect.left) / rect.width
-          const sy2 = (sr.bottom - rect.top) / rect.height
-          const cx = (sx1 + sx2) / 2
-          const cy = (sy1 + sy2) / 2
-          const centerInside = cx >= boxLeft && cx <= boxRight && cy >= boxTop && cy <= boxBottom
-
-          const ix = Math.max(0, Math.min(boxRight, sx2) - Math.max(boxLeft, sx1))
-          const iy = Math.max(0, Math.min(boxBottom, sy2) - Math.max(boxTop, sy1))
-          const overlapRatio = (ix * iy) / Math.max(1e-6, (sx2 - sx1) * (sy2 - sy1))
-          if (centerInside || overlapRatio >= 0.35) {
-            matched.push({ x: sx1, y: sy1, text: raw })
-          }
-        })
-
-        matched.sort((a, b) => (Math.abs(a.y - b.y) > 0.012 ? a.y - b.y : a.x - b.x))
-        return matched.map((m) => m.text).join(' ').replace(/\s+/g, ' ').trim()
-      }
-
-      const onMove = (ev: PointerEvent) => {
-        const curX = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
-        const curY = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
-        const w = Math.abs(curX - startX)
-        const h = Math.abs(curY - startY)
-        if (!dragged && w * rect.width < 10 && h * rect.height < 10) return
-        dragged = true
-        latest = {
-          xRatio: Math.min(startX, curX),
-          yRatio: Math.min(startY, curY),
-          widthRatio: w,
-          heightRatio: h
-        }
-        setLinkBoxDraft(latest)
-      }
-
-      const onUp = (ev: PointerEvent) => {
-        window.removeEventListener('pointermove', onMove)
-        window.removeEventListener('pointerup', onUp)
-        setLinkBoxDraft(null)
-        if (dragged && (latest.widthRatio * rect.width >= 10 || latest.heightRatio * rect.height >= 10)) {
-          linkBoxDraggedRef.current = true
-          window.setTimeout(() => {
-            linkBoxDraggedRef.current = false
-          }, 120)
-          const boxText = extractTextInsideBox(latest)
-          completeArrowTarget(
-            Math.min(0.99, latest.xRatio + latest.widthRatio),
-            latest.yRatio + latest.heightRatio / 2,
-            boxText || `第 ${pageNumber} 頁框選區域`,
-            [latest]
-          )
-          return
-        }
-
-        // Single click in link mode on a text span -> link strictly that single span!
-        const hitSpan = (document.elementsFromPoint(ev.clientX, ev.clientY) as HTMLElement[]).find(
-          (el) => el.tagName === 'SPAN' && textLayerRef.current?.contains(el) && (el.textContent || '').trim()
-        )
-        if (hitSpan) {
-          const sr = hitSpan.getBoundingClientRect()
-          const singleRect: HighlightRect = {
-            xRatio: Math.max(0, (sr.left - rect.left) / rect.width),
-            yRatio: Math.max(0, (sr.top - rect.top) / rect.height),
-            widthRatio: Math.min(1, sr.width / rect.width),
-            heightRatio: Math.min(1, sr.height / rect.height)
-          }
-          linkBoxDraggedRef.current = true
-          window.setTimeout(() => {
-            linkBoxDraggedRef.current = false
-          }, 120)
-          completeArrowTarget(
-            Math.min(0.99, singleRect.xRatio + singleRect.widthRatio),
-            singleRect.yRatio + singleRect.heightRatio / 2,
-            (hitSpan.textContent || '').trim(),
-            [singleRect]
-          )
-        }
-      }
-
-      window.addEventListener('pointermove', onMove)
-      window.addEventListener('pointerup', onUp)
     }
   }
 

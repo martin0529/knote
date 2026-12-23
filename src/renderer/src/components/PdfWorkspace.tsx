@@ -991,43 +991,45 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
           </div>
         )}
 
-        <main
-          ref={scrollAreaRef}
-          className={`pdf-scroll-area ${pendingWordAnchor || pendingLinkTarget || mode === 'link' ? 'is-linking-guided' : ''}`}
-          onClick={() => selectNote(null)}
-        >
-          {loadError && (
-            <div style={{ color: 'var(--danger)', padding: 24, fontSize: 14 }}>
-              讀取 PDF 失敗：{loadError}
-            </div>
-          )}
+        <div className="pdf-viewport-stage">
+          <main
+            ref={scrollAreaRef}
+            className={`pdf-scroll-area ${pendingWordAnchor || pendingLinkTarget || mode === 'link' ? 'is-linking-guided' : ''}`}
+            onClick={() => selectNote(null)}
+          >
+            {loadError && (
+              <div style={{ color: 'var(--danger)', padding: 24, fontSize: 14 }}>
+                讀取 PDF 失敗：{loadError}
+              </div>
+            )}
 
-          {!loadError && !pdfDoc && (
-            <div style={{ color: 'var(--text-muted)', padding: 36, fontSize: 13 }}>
-              載入中…
-            </div>
-          )}
+            {!loadError && !pdfDoc && (
+              <div style={{ color: 'var(--text-muted)', padding: 36, fontSize: 13 }}>
+                載入中…
+              </div>
+            )}
 
-          <div ref={pagesStageRef} className="pdf-pages-stage">
-            {pdfDoc &&
-              pagesMeta.map((meta) => (
-                <PdfPageView
-                  key={`${docHash}-${meta.pageNumber}`}
-                  pdfDoc={pdfDoc}
-                  pageNumber={meta.pageNumber}
-                  baseWidth={meta.width}
-                  baseHeight={meta.height}
-                  scale={scale}
-                  onBecomeVisible={setCurrentPage}
-                  registerElement={registerElement}
-                  onJumpToSlide={handleJumpToSlide}
-                  onOpenBacklinkNotebook={onOpenBacklinkNotebook}
-                />
-              ))}
-          </div>
-        </main>
-        <PdfToolDock />
-        <StatusBar scrollContainerRef={scrollAreaRef} />
+            <div ref={pagesStageRef} className="pdf-pages-stage">
+              {pdfDoc &&
+                pagesMeta.map((meta) => (
+                  <PdfPageView
+                    key={`${docHash}-${meta.pageNumber}`}
+                    pdfDoc={pdfDoc}
+                    pageNumber={meta.pageNumber}
+                    baseWidth={meta.width}
+                    baseHeight={meta.height}
+                    scale={scale}
+                    onBecomeVisible={setCurrentPage}
+                    registerElement={registerElement}
+                    onJumpToSlide={handleJumpToSlide}
+                    onOpenBacklinkNotebook={onOpenBacklinkNotebook}
+                  />
+                ))}
+            </div>
+          </main>
+          <PdfToolDock />
+          <StatusBar scrollContainerRef={scrollAreaRef} />
+        </div>
       </div>
 
       {globalNoteOpen && (

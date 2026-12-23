@@ -85,7 +85,6 @@ export const PdfToolDock: React.FC = () => {
     linkingFromNoteId,
     linkingFromMarginPage,
     pendingWordAnchor,
-    pendingLinkTarget,
     shortcuts,
     setMode,
     setActiveNoteColor,
@@ -109,7 +108,6 @@ export const PdfToolDock: React.FC = () => {
       linkingFromNoteId: s.linkingFromNoteId,
       linkingFromMarginPage: s.linkingFromMarginPage,
       pendingWordAnchor: s.pendingWordAnchor,
-      pendingLinkTarget: s.pendingLinkTarget,
       shortcuts: s.shortcuts,
       setMode: s.setMode,
       setActiveNoteColor: s.setActiveNoteColor,
@@ -276,25 +274,17 @@ export const PdfToolDock: React.FC = () => {
     return <ChevronDown size={13} />
   }
 
-  let trayKind: 'none' | 'highlight' | 'type' | 'draw' | 'crop' | 'link' | 'study' = 'none'
-  if (isLinkingAnything) trayKind = 'link'
-  else if (mode === 'highlight') trayKind = 'highlight'
-  else if (mode === 'type') trayKind = 'type'
-  else if (inDrawGroup) trayKind = 'draw'
-  else if (mode === 'crop') trayKind = 'crop'
-  else if (inStudyGroup) trayKind = 'study'
-
-  let linkPrompt = '拖框或選取投影片位置，即可精準完成雙向連結'
-  if (pendingWordAnchor) {
-    linkPrompt = `已選取「${pendingWordAnchor.text.slice(0, 16)}」→ 請選頁面文字或拖框`
-  } else if (pendingLinkTarget) {
-    linkPrompt = `已選取頁面區域 → 請在筆記中選字完成連結`
-  }
+  let trayKind: 'none' | 'highlight' | 'type' | 'draw' | 'crop' | 'study' = 'none'
+  if (mode === 'highlight' && !isLinkingAnything) trayKind = 'highlight'
+  else if (mode === 'type' && !isLinkingAnything) trayKind = 'type'
+  else if (inDrawGroup && !isLinkingAnything) trayKind = 'draw'
+  else if (mode === 'crop' && !isLinkingAnything) trayKind = 'crop'
+  else if (inStudyGroup && !isLinkingAnything) trayKind = 'study'
 
   const trayNode =
     !collapsed && !dragState && trayKind !== 'none' ? (
       <div
-        className={`knote-dock-tray ${isVertical ? 'is-vertical-tray' : ''} ${trayKind === 'link' ? 'is-link' : ''} ${collapsing ? 'is-dock-collapsing' : ''}`}
+        className={`knote-dock-tray ${isVertical ? 'is-vertical-tray' : ''} ${collapsing ? 'is-dock-collapsing' : ''}`}
       >
         {trayKind === 'highlight' && (
           <>
@@ -406,21 +396,6 @@ export const PdfToolDock: React.FC = () => {
 
         {trayKind === 'crop' && (
           <span className="knote-tray-hint">拖曳框選圖表或段落，即可自由貼進筆記</span>
-        )}
-
-        {trayKind === 'link' && (
-          <>
-            <span className="knote-tray-hint">{linkPrompt}</span>
-            <button
-              className="gn-seg-btn"
-              onClick={() => {
-                cancelLinking()
-                setMode('select')
-              }}
-            >
-              結束
-            </button>
-          </>
         )}
 
         {trayKind === 'study' && (

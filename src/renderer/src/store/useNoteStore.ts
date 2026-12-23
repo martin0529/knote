@@ -1370,30 +1370,47 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   selectNote: (id) => set({ selectedNoteId: id }),
   setEditingNote: (id) => set({ editingNoteId: id, selectedNoteId: id ?? get().selectedNoteId }),
   setLinkingFromNoteId: (id) =>
-    set({
+    set((s) => ({
+      ...(id ? { mode: 'link' as EditorMode } : {}),
       linkingFromNoteId: id,
       linkingFromMarginPage: null,
       pendingWordAnchor: null,
       pendingLinkTarget: null,
       editingNoteId: null
-    }),
+    })),
   setLinkingFromMarginPage: (page) =>
-    set({
+    set((s) => ({
+      ...(page !== null ? { mode: 'link' as EditorMode } : {}),
       linkingFromMarginPage: page,
       linkingFromNoteId: null,
       pendingWordAnchor: null,
       pendingLinkTarget: null,
       editingNoteId: null,
-      marginEnabled: page !== null ? true : get().marginEnabled
-    }),
+      marginEnabled: page !== null ? true : s.marginEnabled
+    })),
   setPendingWordAnchor: (pendingWordAnchor) =>
     set({
+      ...(pendingWordAnchor ? { mode: 'link' as EditorMode } : {}),
       pendingWordAnchor,
       linkingFromNoteId: null,
       linkingFromMarginPage: null,
       pendingLinkTarget: null
     }),
-  setPendingLinkTarget: (pendingLinkTarget) => set({ pendingLinkTarget }),
+  setPendingLinkTarget: (pendingLinkTarget) =>
+    set((s) => {
+      const exitsCaptureTool =
+        Boolean(pendingLinkTarget) &&
+        (s.mode === 'crop' ||
+          s.mode === 'pen' ||
+          s.mode === 'arrow' ||
+          s.mode === 'rect' ||
+          s.mode === 'ellipse' ||
+          s.mode === 'tape')
+      return {
+        pendingLinkTarget,
+        ...(exitsCaptureTool ? { mode: 'select' as EditorMode } : {})
+      }
+    }),
   cancelLinking: () => {
     const prevAnchor = get().pendingWordAnchor
     if (prevAnchor) {
@@ -1401,12 +1418,13 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
         new CustomEvent('lecturenote:unwrap-anchor', { detail: { anchorId: prevAnchor.anchorId } })
       )
     }
-    set({
+    set((s) => ({
+      mode: s.mode === 'link' ? 'select' : s.mode,
       linkingFromNoteId: null,
       linkingFromMarginPage: null,
       pendingWordAnchor: null,
       pendingLinkTarget: null
-    })
+    }))
   },
   pulseItem: (id) => {
     set({ highlightedPulseId: id })
