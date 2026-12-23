@@ -161,6 +161,10 @@ export const CrossPdfLinkNode = Node.create({
           const sup = el.querySelector('sup')
           return (sup?.textContent || '').trim()
         }
+      },
+      compact: {
+        default: false,
+        parseHTML: (el) => el.getAttribute('data-compact') === '1'
       }
     }
   },
@@ -170,7 +174,7 @@ export const CrossPdfLinkNode = Node.create({
   },
 
   renderHTML({ node }) {
-    const { linkId, page, pdfPath, pdfName, docHash, label, badge } = node.attrs as {
+    const { linkId, page, pdfPath, pdfName, docHash, label, badge, compact } = node.attrs as {
       linkId: string
       page: number
       pdfPath: string
@@ -178,22 +182,30 @@ export const CrossPdfLinkNode = Node.create({
       docHash: string
       label: string
       badge: string
+      compact?: boolean
     }
+    const pageNum = page || 1
     const shortName = shortPdfLabel(pdfName)
-    const computedBadge = badge || (shortName ? `${shortName} · p.${page}` : `p.${page}`)
     const attrs: Record<string, string> = {
-      class: 'gn-global-link',
-      'data-page': String(page || 1)
+      class: compact ? 'gn-global-link gn-global-link-pin' : 'gn-global-link',
+      'data-page': String(pageNum)
     }
     if (linkId) attrs['data-global-link-id'] = linkId
     if (pdfPath) attrs['data-pdf-path'] = pdfPath
     if (pdfName) attrs['data-pdf-name'] = pdfName
     if (docHash) attrs['data-doc-hash'] = docHash
 
+    if (compact) {
+      attrs['data-compact'] = '1'
+      attrs['title'] = `點擊跳回投影片第 ${pageNum} 頁（右鍵可取消連結）`
+      return ['span', attrs, `p.${pageNum} ↗`]
+    }
+
+    const computedBadge = badge || (shortName ? `${shortName} · p.${pageNum}` : `p.${pageNum}`)
     return [
       'span',
       attrs,
-      label || `第 ${page || 1} 頁`,
+      label || `第 ${pageNum} 頁`,
       ['sup', { class: 'gn-page-sup' }, computedBadge]
     ]
   }

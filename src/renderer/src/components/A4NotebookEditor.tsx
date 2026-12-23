@@ -586,8 +586,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       }
 
       const state = useNoteStore.getState()
-      // If user already picked a Slide target in link mode, immediately finalize link!
-      if (state.mode === 'link' && state.pendingLinkTarget) {
+      // If user already picked a Slide target (via lock-selection or box-link), immediately finalize link!
+      if (state.pendingLinkTarget) {
         const target = state.pendingLinkTarget
         const linkId = `xlink_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
         const shortName = shortPdfLabel(state.fileName)
@@ -632,8 +632,14 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             targetRects: target.rects
           })
         }
-        state.setMode('select')
+        state.setPendingLinkTarget(null)
+        if (state.mode === 'link') state.setMode('select')
         setSelBubble(null)
+        window.dispatchEvent(
+          new CustomEvent('knote:notify', {
+            detail: `已將「${selectedText.slice(0, 14)}${selectedText.length > 14 ? '…' : ''}」雙向連結至第 ${target.page} 頁`
+          })
+        )
         return
       }
 
@@ -978,6 +984,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             let docHash = ''
             let label = `第 ${p} 頁`
             let explicitSelWrap = false
+            let compact = false
             if (detail.value.trim().startsWith('{')) {
               try {
                 const parsed = JSON.parse(detail.value) as {
@@ -988,6 +995,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                   docHash?: string
                   label?: string
                   wrapSelection?: boolean
+                  compact?: boolean
                 }
                 p = parsed.page || 1
                 linkId = parsed.linkId || ''
@@ -996,9 +1004,33 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                 docHash = parsed.docHash || ''
                 label = parsed.label || `第 ${p} 頁`
                 explicitSelWrap = Boolean(parsed.wrapSelection)
+                compact = Boolean(parsed.compact)
               } catch {
                 // ignore
               }
+            }
+            if (compact) {
+              editor
+                .chain()
+                .focus()
+                .insertContent([
+                  {
+                    type: 'crossPdfLink',
+                    attrs: {
+                      linkId,
+                      page: p,
+                      pdfPath,
+                      pdfName,
+                      docHash,
+                      label: '',
+                      badge: `p.${p} ↗`,
+                      compact: true
+                    }
+                  },
+                  { type: 'text', text: ' ' }
+                ])
+                .run()
+              break
             }
             const { from, to, empty } = editor.state.selection
             const selText =
@@ -1135,17 +1167,22 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       const detail = (ev as CustomEvent<{ notebookId?: string; linkId: string }>).detail
       if (!detail?.linkId) return
       if (detail.notebookId && detail.notebookId !== notebookId) return
-      const matches: { from: number; to: number; label: string }[] = []
+      const matches: { from: number; to: number; label: string; compact: boolean }[] = []
       editor.state.doc.descendants((node, pos) => {
         if (node.type.name === 'crossPdfLink' && node.attrs.linkId === detail.linkId) {
-          matches.push({ from: pos, to: pos + node.nodeSize, label: String(node.attrs.label || '') })
+          matches.push({
+            from: pos,
+            to: pos + node.nodeSize,
+            label: String(node.attrs.label || ''),
+            compact: Boolean(node.attrs.compact)
+          })
         }
       })
       if (matches.length === 0) return
       const tr = editor.state.tr
       for (let i = matches.length - 1; i >= 0; i--) {
         const m = matches[i]
-        if (m.label) {
+        if (!m.compact && m.label) {
           tr.replaceWith(m.from, m.to, editor.state.schema.text(m.label))
         } else {
           tr.delete(m.from, m.to)
@@ -1171,9 +1208,6 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       const target = st.pendingLinkTarget
       if (!target) return
       const linkId = `xlink_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-      const shortName = shortPdfLabel(st.fileName)
-      const label =
-        (target.text || '').trim().slice(0, 38) || `第 ${target.page} 頁重點區域`
       editor
         .chain()
         .focus()
@@ -1186,8 +1220,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
               pdfPath: st.filePath || '',
               pdfName: st.fileName || '',
               docHash: st.docHash || '',
-              label,
-              badge: shortName ? `${shortName} · p.${target.page}` : `p.${target.page}`
+              label: '',
+              badge: `p.${target.page} ↗`,
+              compact: true
             }
           },
           { type: 'text', text: ' ' }
@@ -1202,7 +1237,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
           pdfName: st.fileName ?? undefined,
           docHash: st.docHash ?? undefined,
           page: target.page,
-          sourceText: label,
+          sourceText: '',
           targetText: target.text,
           targetRects: target.rects
         })
@@ -1210,7 +1245,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
         st.addGlobalLink({
           id: linkId,
           page: target.page,
-          sourceText: label,
+          sourceText: '',
           targetText: target.text,
           targetRects: target.rects
         })
@@ -1219,7 +1254,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       st.setMode('select')
       window.dispatchEvent(
         new CustomEvent('knote:notify', {
-          detail: `已將第 ${target.page} 頁框選區域雙向連結至筆記`
+          detail: `已插入第 ${target.page} 頁註解角標，請直接輸入你的註解`
         })
       )
     }
@@ -1577,9 +1612,13 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
     if (!linkId) return
     e.preventDefault()
     e.stopPropagation()
-    const clone = globalLinkEl.cloneNode(true) as HTMLElement
-    clone.querySelectorAll('sup').forEach((s) => s.remove())
-    const label = (clone.textContent || '').trim()
+    const isCompact = globalLinkEl.getAttribute('data-compact') === '1'
+    let label = ''
+    if (!isCompact) {
+      const clone = globalLinkEl.cloneNode(true) as HTMLElement
+      clone.querySelectorAll('sup').forEach((s) => s.remove())
+      label = (clone.textContent || '').trim()
+    }
     setLinkCtxMenu({
       x: Math.min(window.innerWidth - 210, e.clientX),
       y: Math.min(window.innerHeight - 100, e.clientY),
@@ -1771,8 +1810,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             <div className="knote-coach-row">
               <span className="knote-coach-num">2</span>
               <span>
-                <strong>投影片連筆記：</strong>在左側投影片反白文字按滑鼠右鍵 → 選「
-                <strong>連結到右側筆記</strong>」
+                <strong>投影片連筆記：</strong>在左側投影片反白文字按右鍵 → 選「
+                <strong>寫註解</strong>」直接插入角標開寫，或選「
+                <strong>連結到筆記已有文字</strong>」再反白右側筆記文字完成綁定
               </span>
             </div>
             <div className="knote-coach-row">

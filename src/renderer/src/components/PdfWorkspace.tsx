@@ -958,7 +958,7 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
             ) : pendingLinkTarget ? (
               <>
                 <span className="knote-link-guide-text">
-                  已鎖定第 <strong>{pendingLinkTarget.page}</strong> 頁區域 → 在右側筆記反白文字綁定，或
+                  已鎖定第 <strong>{pendingLinkTarget.page}</strong> 頁選取區 → 直接在右側筆記反白文字即可完成連結，或
                 </span>
                 <button
                   type="button"
@@ -970,7 +970,7 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
                     }, useNoteStore.getState().globalNoteOpen ? 10 : 120)
                   }}
                 >
-                  直接插入至筆記游標處
+                  插入角標寫註解
                 </button>
               </>
             ) : (

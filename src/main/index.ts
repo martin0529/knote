@@ -877,12 +877,24 @@ function createWindow(): BrowserWindow {
           }
         })
         template.push({
-          label: '連結到右側筆記',
+          label: '連結到右側筆記（寫註解）',
           click: () => {
             if (!mainWindow.isDestroyed()) {
               mainWindow.webContents
                 .executeJavaScript(
                   "window.dispatchEvent(new CustomEvent('lecturenote:link-selection-to-note'))"
+                )
+                .catch(() => undefined)
+            }
+          }
+        })
+        template.push({
+          label: '連結到筆記已有文字',
+          click: () => {
+            if (!mainWindow.isDestroyed()) {
+              mainWindow.webContents
+                .executeJavaScript(
+                  "window.dispatchEvent(new CustomEvent('lecturenote:lock-selection-for-note-link'))"
                 )
                 .catch(() => undefined)
             }

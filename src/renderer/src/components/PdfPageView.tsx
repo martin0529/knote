@@ -41,6 +41,10 @@ function unwrapGlobalLinkInHtml(html: string, linkId: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const selector = `[data-global-link-id="${CSS.escape(linkId)}"]`
   doc.body.querySelectorAll(selector).forEach((el) => {
+    if (el.getAttribute('data-compact') === '1') {
+      el.remove()
+      return
+    }
     el.querySelectorAll('sup').forEach((s) => s.remove())
     const plain = el.textContent || ''
     el.replaceWith(doc.createTextNode(plain))
@@ -657,84 +661,114 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
     }
   }, [])
 
+  const ensureRightNotebookReady = useCallback(async (): Promise<boolean> => {
+    setGlobalNoteOpen(true)
+    for (let i = 0; i < 30; i++) {
+      const st = useNoteStore.getState()
+      const hasEditor = Boolean(document.querySelector('.global-note-panel .ProseMirror'))
+      if (st.activeNotebookId && hasEditor) return true
+
+      if (i === 9 && !st.activeNotebookId) {
+        try {
+          const list = await window.api.listNotebooks()
+          const latestSt = useNoteStore.getState()
+          if (!latestSt.activeNotebookId) {
+            if (list.length > 0) {
+              const loaded = await window.api.loadNotebook(list[0].id)
+              if (loaded) {
+                useNoteStore.getState().setActiveNotebook(loaded, false)
+              }
+            } else {
+              const fallbackTitle = fileName
+                ? `${fileName.replace(/\.pdf$/i, '')} 筆記`
+                : '我的第一份筆記'
+              const created = await window.api.createNotebook(fallbackTitle, null, '')
+              useNoteStore.getState().setActiveNotebook(created, false)
+              window.dispatchEvent(new CustomEvent('knote:refresh-library'))
+            }
+          }
+        } catch {
+          // continue polling
+        }
+      }
+
+      await new Promise((r) => window.setTimeout(r, 50))
+    }
+    return false
+  }, [setGlobalNoteOpen, fileName])
+
   const linkSlideSelectionToNote = useCallback(
     (captured: { text: string; rects: HighlightRect[] }) => {
       const cleanText = captured.text.trim()
       if (!cleanText) return
-      const snippet = cleanText.slice(0, 36) + (cleanText.length > 36 ? '…' : '')
       setGlobalNoteOpen(true)
 
       const runAsync = async () => {
-        for (let i = 0; i < 30; i++) {
-          const st = useNoteStore.getState()
-          const hasEditor = Boolean(document.querySelector('.global-note-panel .ProseMirror'))
-          if (st.activeNotebookId && hasEditor) {
-            const linkId = st.addCrossPdfLink({
-              targetType: 'pdf',
-              pdfPath: filePath ?? undefined,
-              pdfName: fileName ?? undefined,
-              docHash: docHash ?? undefined,
-              page: pageNumber,
-              sourceText: snippet,
-              targetText: cleanText,
-              targetRects: captured.rects
-            })
-            window.dispatchEvent(
-              new CustomEvent<DocFormatEventDetail>('lecturenote:doc-format', {
-                detail: {
-                  scope: 'global',
-                  command: 'insertPageBookmark',
-                  value: JSON.stringify({
-                    linkId,
-                    page: pageNumber,
-                    pdfPath: filePath ?? undefined,
-                    pdfName: fileName ?? undefined,
-                    docHash: docHash ?? undefined,
-                    label: snippet,
-                    wrapSelection: true
-                  })
-                }
+        const ready = await ensureRightNotebookReady()
+        if (!ready) return
+        const st = useNoteStore.getState()
+        const linkId = st.addCrossPdfLink({
+          targetType: 'pdf',
+          pdfPath: filePath ?? undefined,
+          pdfName: fileName ?? undefined,
+          docHash: docHash ?? undefined,
+          page: pageNumber,
+          sourceText: '',
+          targetText: cleanText,
+          targetRects: captured.rects
+        })
+        window.dispatchEvent(
+          new CustomEvent<DocFormatEventDetail>('lecturenote:doc-format', {
+            detail: {
+              scope: 'global',
+              command: 'insertPageBookmark',
+              value: JSON.stringify({
+                linkId,
+                page: pageNumber,
+                pdfPath: filePath ?? undefined,
+                pdfName: fileName ?? undefined,
+                docHash: docHash ?? undefined,
+                compact: true,
+                wrapSelection: true
               })
-            )
-            window.dispatchEvent(
-              new CustomEvent('knote:notify', {
-                detail: `已將投影片文字雙向連結至筆記 (p.${pageNumber})`
-              })
-            )
-            return
-          }
-
-          if (i === 9 && !st.activeNotebookId) {
-            try {
-              const list = await window.api.listNotebooks()
-              const latestSt = useNoteStore.getState()
-              if (!latestSt.activeNotebookId) {
-                if (list.length > 0) {
-                  const loaded = await window.api.loadNotebook(list[0].id)
-                  if (loaded) {
-                    useNoteStore.getState().setActiveNotebook(loaded, false)
-                  }
-                } else {
-                  const fallbackTitle = fileName
-                    ? `${fileName.replace(/\.pdf$/i, '')} 筆記`
-                    : '我的第一份筆記'
-                  const created = await window.api.createNotebook(fallbackTitle, null, '')
-                  useNoteStore.getState().setActiveNotebook(created, false)
-                  window.dispatchEvent(new CustomEvent('knote:refresh-library'))
-                }
-              }
-            } catch {
-              // continue polling
             }
-          }
-
-          await new Promise((r) => window.setTimeout(r, 50))
-        }
+          })
+        )
+        window.dispatchEvent(
+          new CustomEvent('knote:notify', {
+            detail: `已插入第 ${pageNumber} 頁註解角標，請直接輸入你的註解`
+          })
+        )
       }
 
       void runAsync()
     },
-    [setGlobalNoteOpen, filePath, fileName, docHash, pageNumber]
+    [setGlobalNoteOpen, ensureRightNotebookReady, filePath, fileName, docHash, pageNumber]
+  )
+
+  const lockSlideSelectionForNoteLink = useCallback(
+    (captured: { text: string; rects: HighlightRect[] }) => {
+      const cleanText = captured.text.trim()
+      if (!cleanText) return
+      setGlobalNoteOpen(true)
+      void ensureRightNotebookReady()
+      const firstRect = captured.rects[0]
+      const xRatio = firstRect ? firstRect.xRatio + firstRect.widthRatio / 2 : 0.5
+      const yRatio = firstRect ? firstRect.yRatio + firstRect.heightRatio / 2 : 0.5
+      setPendingLinkTarget({
+        page: pageNumber,
+        xRatio,
+        yRatio,
+        text: cleanText,
+        rects: captured.rects
+      })
+      window.dispatchEvent(
+        new CustomEvent('knote:notify', {
+          detail: `已鎖定第 ${pageNumber} 頁選取文字 → 請在右側筆記反白文字完成連結`
+        })
+      )
+    },
+    [setGlobalNoteOpen, ensureRightNotebookReady, setPendingLinkTarget, pageNumber]
   )
 
   useEffect(() => {
@@ -755,13 +789,31 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       linkSlideSelectionToNote(captured)
       window.getSelection()?.removeAllRanges()
     }
+    const onLockSelectionForNoteLink = () => {
+      const captured = captureSelectionInPage()
+      if (!captured) return
+      lockSlideSelectionForNoteLink(captured)
+      window.getSelection()?.removeAllRanges()
+    }
     window.addEventListener('lecturenote:highlight-selection', onShortcutHighlight)
     window.addEventListener('lecturenote:link-selection-to-note', onLinkSelectionToNote)
+    window.addEventListener('lecturenote:lock-selection-for-note-link', onLockSelectionForNoteLink)
     return () => {
       window.removeEventListener('lecturenote:highlight-selection', onShortcutHighlight)
       window.removeEventListener('lecturenote:link-selection-to-note', onLinkSelectionToNote)
+      window.removeEventListener(
+        'lecturenote:lock-selection-for-note-link',
+        onLockSelectionForNoteLink
+      )
     }
-  }, [captureSelectionInPage, addHighlight, linkSlideSelectionToNote, pageNumber, activeHighlightColor])
+  }, [
+    captureSelectionInPage,
+    addHighlight,
+    linkSlideSelectionToNote,
+    lockSlideSelectionForNoteLink,
+    pageNumber,
+    activeHighlightColor
+  ])
 
   const appendQuoteToMarginDoc = useCallback((page: number, text?: string) => {
     if (!text) return
@@ -1827,7 +1879,7 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
                   <div
                     key={`xback-${bl.notebookId}-${bl.link.id}-${idx}`}
                     className={`slide-link-highlight ${isHovered ? 'is-hovered' : ''}`}
-                    title={`點擊跳轉至筆記文件「${bl.notebookTitle}」：${bl.link.sourceText || '筆記位置'}（右鍵或點 × 可取消連結）`}
+                    title={`點擊跳轉至筆記文件「${bl.notebookTitle}」：${bl.link.sourceText || `第 ${bl.link.page || pageNumber} 頁註解`}（右鍵或點 × 可取消連結）`}
                     style={{
                       left: `${r.xRatio * pageWidth}px`,
                       top: `${r.yRatio * pageHeight}px`,
@@ -1889,7 +1941,7 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
                   <div
                     key={`glink-${glink.id}-${idx}`}
                     className={`slide-link-highlight ${isHovered ? 'is-hovered' : ''}`}
-                    title={`點擊跳轉至全局筆記：${glink.sourceText || '筆記位置'}（右鍵或點 × 可取消連結）`}
+                    title={`點擊跳轉至全局筆記：${glink.sourceText || `第 ${glink.page || pageNumber} 頁註解`}（右鍵或點 × 可取消連結）`}
                     style={{
                       left: `${r.xRatio * pageWidth}px`,
                       top: `${r.yRatio * pageHeight}px`,
@@ -2409,7 +2461,7 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
                 <button
                   type="button"
                   className="pdf-sel-quickbtn"
-                  title="將此段投影片文字雙向連結到右側筆記"
+                  title="在右側筆記插入精簡頁碼角標並直接輸入你的註解（不複製原文）"
                   onClick={() => {
                     linkSlideSelectionToNote({
                       text: selQuickBar.text,
@@ -2420,7 +2472,23 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
                   }}
                 >
                   <ArrowUpRight size={12} />
-                  <span>連筆記</span>
+                  <span>寫註解</span>
+                </button>
+                <span className="pdf-sel-quicksep" />
+                <button
+                  type="button"
+                  className="pdf-sel-quickbtn"
+                  title="先鎖定此段文字，再到右側筆記反白已有文字完成雙向連結"
+                  onClick={() => {
+                    lockSlideSelectionForNoteLink({
+                      text: selQuickBar.text,
+                      rects: selQuickBar.rects
+                    })
+                    window.getSelection()?.removeAllRanges()
+                    setSelQuickBar(null)
+                  }}
+                >
+                  <span>綁筆記字</span>
                 </button>
               </div>
             )}

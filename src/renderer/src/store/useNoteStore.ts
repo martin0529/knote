@@ -54,6 +54,38 @@ function extractAttrValues(html: string, attrName: string): Set<string> {
   return out
 }
 
+function extractCompactAnnotationTexts(html: string): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!html || !html.includes('data-compact="1"')) return out
+  const spanRe = /<span\b([^>]*?)>[\s\S]*?<\/span>/gi
+  let m: RegExpExecArray | null
+  while ((m = spanRe.exec(html)) !== null) {
+    const attrs = m[1]
+    if (!/\bdata-compact="1"/.test(attrs)) continue
+    const idMatch = /\bdata-global-link-id="([^"]+)"/.exec(attrs)
+    if (!idMatch?.[1]) continue
+    const afterStart = spanRe.lastIndex
+    const rest = html.slice(afterStart, afterStart + 400)
+    const boundary = /(<\/(?:p|li|h[1-6]|div|td|th|blockquote)>|<br\s*\/?>|<span\b[^>]*\bgn-global-link\b)/i.exec(
+      rest
+    )
+    const rawSlice = boundary ? rest.slice(0, boundary.index) : rest
+    const plain = rawSlice
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60)
+    out.set(idMatch[1], plain)
+  }
+  return out
+}
+
 interface Snapshot {
   notes: TextNote[]
   highlights: HighlightItem[]
@@ -734,6 +766,7 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
       const prevHtml = s.activeNotebook.content || ''
       const prevPdfIds = extractAttrValues(prevHtml, 'data-global-link-id')
       const alivePdfIds = extractAttrValues(html, 'data-global-link-id')
+      const compactTexts = extractCompactAnnotationTexts(html)
       const now = Date.now()
 
       let linksChanged = false
@@ -751,6 +784,14 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
             continue
           }
           survivingPdfIds.add(link.id)
+          if (compactTexts.has(link.id)) {
+            const nextNoteText = compactTexts.get(link.id) || ''
+            if (nextNoteText !== (link.sourceText || '')) {
+              linksChanged = true
+              nextLinks.push({ ...link, sourceText: nextNoteText })
+              continue
+            }
+          }
         }
         nextLinks.push(link)
       }
