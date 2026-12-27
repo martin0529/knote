@@ -167,10 +167,10 @@ export default function App() {
     confirmLabel: string
     onConfirm: () => void
   } | null>(null)
-  const [appVersion, setAppVersion] = useState('2.3.0')
+  const [appVersion, setAppVersion] = useState('2.4.0')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     state: 'idle',
-    currentVersion: '2.3.0'
+    currentVersion: '2.4.0'
   })
   const [createIntent, setCreateIntent] = useState<{
     kind: 'folder' | 'notebook'

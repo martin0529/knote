@@ -55,6 +55,8 @@ import {
   PageBreakNode,
   PendingAnchorMark,
   SlideSnippetNode,
+  SubscriptMark,
+  SuperscriptMark,
   TypographyAttributesExtension
 } from './tiptap/extensions'
 
@@ -366,7 +368,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       Color,
       Highlight.configure({ multicolor: true }),
       Placeholder.configure({ placeholder }),
-      Table.configure({ resizable: false }),
+      Table.configure({ resizable: true, cellMinWidth: 48 }),
       TableRow,
       TableHeader,
       TableCell,
@@ -374,6 +376,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       TaskItem.configure({ nested: true }),
       ClozeMaskMark,
       PendingAnchorMark,
+      SubscriptMark,
+      SuperscriptMark,
       CrossPdfLinkNode,
       NotebookLinkNode,
       InlineMathNode,
@@ -396,6 +400,25 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             editor?.commands.scrollIntoView()
           })
           return true
+        }
+        // Tab / Shift+Tab indents or outdents normal paragraphs/headings (leaving lists & tables untouched)
+        if (event.key === 'Tab' && editor) {
+          const inSpecial =
+            editor.isActive('table') ||
+            editor.isActive('bulletList') ||
+            editor.isActive('orderedList') ||
+            editor.isActive('taskList')
+          if (!inSpecial) {
+            event.preventDefault()
+            const nodeType = editor.isActive('heading') ? 'heading' : 'paragraph'
+            const curIndent = Number(editor.getAttributes(nodeType).indent || 0) || 0
+            const nextIndent = event.shiftKey
+              ? Math.max(0, curIndent - 1)
+              : Math.min(8, curIndent + 1)
+            editor.chain().focus().updateAttributes(nodeType, { indent: nextIndent }).run()
+            requestAnimationFrame(runA4Pagination)
+            return true
+          }
         }
         return false
       },
@@ -509,8 +532,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       }
       setSlashMenu(null)
     },
-    onSelectionUpdate: ({ editor: ed }) => {
-      // Broadcast live Word-style active formatting state to toolbar
+    onTransaction: ({ editor: ed }) => {
       const tsAttrs = ed.getAttributes('textStyle') as {
         fontFamily?: string
         fontSize?: string
@@ -518,15 +540,17 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       }
       const hlAttrs = ed.getAttributes('highlight') as { color?: string }
       const pAttrs = ed.isActive('heading')
-        ? (ed.getAttributes('heading') as { textAlign?: string })
-        : (ed.getAttributes('paragraph') as { textAlign?: string })
+        ? (ed.getAttributes('heading') as { textAlign?: string; lineHeight?: string; indent?: number })
+        : (ed.getAttributes('paragraph') as { textAlign?: string; lineHeight?: string; indent?: number })
       const block: EditorFormatState['block'] = ed.isActive('heading', { level: 1 })
         ? 'h1'
         : ed.isActive('heading', { level: 2 })
           ? 'h2'
           : ed.isActive('heading', { level: 3 })
             ? 'h3'
-            : 'p'
+            : ed.isActive('blockquote')
+              ? 'blockquote'
+              : 'p'
       let parsedSize = NaN
       if (tsAttrs.fontSize) {
         const m = tsAttrs.fontSize.trim().match(/^(\d+(?:\.\d+)?)(pt|px)?$/i)
@@ -551,6 +575,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
               ? 12
               : 11
       const cleanParsed = Number.isFinite(parsedSize) ? parsedSize : defaultSize
+      const ta = pAttrs.textAlign
       const statePayload: EditorFormatState = {
         block,
         fontFamily: tsAttrs.fontFamily || '',
@@ -559,20 +584,25 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
         italic: ed.isActive('italic'),
         underline: ed.isActive('underline'),
         strike: ed.isActive('strike'),
+        subscript: ed.isActive('subscript'),
+        superscript: ed.isActive('superscript'),
         color: tsAttrs.color || '',
         highlight: hlAttrs.color || '',
-        textAlign:
-          pAttrs.textAlign === 'center' || pAttrs.textAlign === 'right'
-            ? pAttrs.textAlign
-            : 'left',
+        textAlign: ta === 'center' || ta === 'right' || ta === 'justify' ? ta : 'left',
+        lineHeight: pAttrs.lineHeight || '',
+        indent: Number(pAttrs.indent || 0) || 0,
         bulletList: ed.isActive('bulletList'),
         orderedList: ed.isActive('orderedList'),
-        taskList: ed.isActive('taskList')
+        taskList: ed.isActive('taskList'),
+        inTable: ed.isActive('table'),
+        canUndo: ed.can().undo(),
+        canRedo: ed.can().redo()
       }
       window.dispatchEvent(
         new CustomEvent<EditorFormatState>('knote:editor-format-state', { detail: statePayload })
       )
-
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
       const { selection } = ed.state
       if (selection.empty) {
         setSelBubble(null)
@@ -856,6 +886,12 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       if (detail.scope && detail.scope !== 'global') return
 
       switch (detail.command) {
+        case 'undo':
+          editor.chain().focus().undo().run()
+          break
+        case 'redo':
+          editor.chain().focus().redo().run()
+          break
         case 'bold':
           editor.chain().focus().toggleBold().run()
           break
@@ -867,6 +903,12 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
           break
         case 'strike':
           editor.chain().focus().toggleStrike().run()
+          break
+        case 'subscript':
+          editor.chain().focus().toggleMark('subscript').run()
+          break
+        case 'superscript':
+          editor.chain().focus().toggleMark('superscript').run()
           break
         case 'fontFamily':
           if (!detail.value) {
@@ -890,9 +932,32 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
           break
         case 'textAlign': {
           const nextAlign =
-            detail.value === 'center' || detail.value === 'right' ? detail.value : 'left'
+            detail.value === 'center' || detail.value === 'right' || detail.value === 'justify'
+              ? detail.value
+              : 'left'
           const nodeType = editor.isActive('heading') ? 'heading' : 'paragraph'
           editor.chain().focus().updateAttributes(nodeType, { textAlign: nextAlign }).run()
+          break
+        }
+        case 'lineHeight': {
+          const val = detail.value?.trim() || null
+          const nodeType = editor.isActive('heading') ? 'heading' : 'paragraph'
+          editor.chain().focus().updateAttributes(nodeType, { lineHeight: val }).run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        }
+        case 'indent': {
+          const nodeType = editor.isActive('heading') ? 'heading' : 'paragraph'
+          const cur = Number(editor.getAttributes(nodeType).indent || 0) || 0
+          editor.chain().focus().updateAttributes(nodeType, { indent: Math.min(8, cur + 1) }).run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        }
+        case 'outdent': {
+          const nodeType = editor.isActive('heading') ? 'heading' : 'paragraph'
+          const cur = Number(editor.getAttributes(nodeType).indent || 0) || 0
+          editor.chain().focus().updateAttributes(nodeType, { indent: Math.max(0, cur - 1) }).run()
+          requestAnimationFrame(runA4Pagination)
           break
         }
         case 'clearFormat':
@@ -919,9 +984,12 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             editor.chain().focus().toggleHeading({ level: 2 }).run()
           } else if (detail.value === 'h3') {
             editor.chain().focus().toggleHeading({ level: 3 }).run()
+          } else if (detail.value === 'blockquote') {
+            editor.chain().focus().toggleBlockquote().run()
           } else {
             editor.chain().focus().setParagraph().run()
           }
+          requestAnimationFrame(runA4Pagination)
           break
         case 'insertUnorderedList':
           editor.chain().focus().toggleBulletList().run()
@@ -935,6 +1003,35 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             .focus()
             .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
             .run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableAddRowBefore':
+          editor.chain().focus().addRowBefore().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableAddRowAfter':
+          editor.chain().focus().addRowAfter().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableAddColBefore':
+          editor.chain().focus().addColumnBefore().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableAddColAfter':
+          editor.chain().focus().addColumnAfter().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableDeleteRow':
+          editor.chain().focus().deleteRow().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableDeleteCol':
+          editor.chain().focus().deleteColumn().run()
+          requestAnimationFrame(runA4Pagination)
+          break
+        case 'tableDelete':
+          editor.chain().focus().deleteTable().run()
+          requestAnimationFrame(runA4Pagination)
           break
         case 'toggleTaskList':
           editor.chain().focus().toggleTaskList().run()

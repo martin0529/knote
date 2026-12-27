@@ -667,17 +667,21 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
 
       if (e.ctrlKey || e.metaKey) {
         const key = e.key.toLowerCase()
+        const inNotePanel = Boolean(target?.closest('.global-note-panel'))
         if (key === '=' || key === '+') {
+          if (inNotePanel) return
           e.preventDefault()
           setScale(scale + (scale < 0.6 ? 0.08 : 0.15))
           return
         }
         if (key === '-') {
+          if (inNotePanel) return
           e.preventDefault()
           setScale(scale - (scale <= 0.6 ? 0.08 : 0.15))
           return
         }
         if (key === '0') {
+          if (inNotePanel) return
           e.preventDefault()
           setScale(1.0)
           return

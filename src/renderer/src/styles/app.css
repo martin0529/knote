@@ -7817,9 +7817,9 @@ body,
 .knote-note-fmt-bar {
   display: flex;
   align-items: center;
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-subtle);
+  background: var(--bg-surface);
   flex-shrink: 0;
 }
 
@@ -7887,15 +7887,31 @@ body,
   box-shadow: none !important;
 }
 
-/* Paper Textures (Blank / Warm / Dotted / Lined) — Exact 28px Baseline Grid Alignment! */
+/* Paper Textures (Blank / Warm / Dotted / Lined) — Authentic Word/Docs Print Sheet Geometry! */
+.global-a4-desk:not(.layout-flow) {
+  background-color: #e8ecf2 !important;
+  padding: 18px 18px 56px 18px !important;
+}
+
+[data-theme='dark'] .global-a4-desk:not(.layout-flow) {
+  background-color: #0e1117 !important;
+}
+
 .a4-bg-sheet {
-  background-color: var(--bg-surface) !important;
-  border-radius: 10px !important;
-  border: 1px solid var(--border) !important;
+  background-color: #ffffff !important;
+  border-radius: 2px !important;
+  border: 1px solid rgba(15, 23, 42, 0.1) !important;
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.08),
+    0 8px 24px rgba(15, 23, 42, 0.07) !important;
 }
 
 [data-theme='dark'] .a4-bg-sheet {
   background-color: #17171c !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.45),
+    0 8px 28px rgba(0, 0, 0, 0.3) !important;
 }
 
 [data-theme='dark'] .a4-bg-footer {
@@ -12697,26 +12713,743 @@ body,
 }
 
 /* =========================================================================
-   V2.1.0 — WORD-GRADE TYPOGRAPHY RIBBON & GOODNOTES IMAGE LAYOUT POPOVER
+   V2.1.0 / V2.4.0 — WORD & GOOGLE DOCS RIBBON, RULER, STATUS BAR & CROP MARKS
    ========================================================================= */
 .knote-word-ribbon {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 4px;
   width: 100%;
+  min-width: 0;
 }
 
 .knote-word-ribbon.is-standalone {
-  padding: 4px 14px;
-  justify-content: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 5px 6px;
+  justify-content: safe center;
+  gap: 1px;
+}
+
+.knote-word-ribbon.is-standalone .knote-ribbon-group {
+  gap: 1px;
+}
+
+.knote-word-ribbon.is-standalone .gn-word-btn.gn-word-icon {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.knote-word-ribbon.is-standalone .gn-word-sep {
+  margin: 0 2px;
+}
+
+.knote-word-ribbon.is-standalone .knote-combo-trigger.is-family {
+  width: 84px;
+}
+
+.knote-word-ribbon.is-standalone .knote-combo-trigger.is-style {
+  width: 58px;
+}
+
+.knote-word-ribbon.is-docked .gn-word-btn.gn-word-icon {
+  width: 23px;
+  min-width: 23px;
+  height: 24px;
+  padding: 0;
+}
+
+.knote-word-ribbon.is-docked .gn-word-sep {
+  margin: 0 2px;
+}
+
+.knote-word-ribbon.is-docked .knote-combo-trigger.is-style {
+  width: 60px;
+}
+
+.knote-word-ribbon.is-docked .knote-combo-trigger.is-family {
+  width: 88px;
+}
+
+.knote-word-ribbon.is-docked .knote-combo-trigger.is-zoom {
+  min-width: 62px;
+  padding: 0 5px 0 6px;
+}
+
+.knote-align-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 24px;
+  padding: 0 4px !important;
+  min-width: 31px;
+}
+
+.knote-zoom-popover.is-align {
+  width: 132px;
+}
+
+.gn-nb-tabs-group {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.gn-nb-tabs-scroll {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.gn-nb-tabs-scroll .gn-nb-tab {
+  overflow: hidden;
+  max-width: min(170px, 100%);
+  flex-shrink: 1;
+}
+
+.gn-nb-tabs-scroll .gn-nb-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gn-nb-tab-add {
+  flex-shrink: 0;
+}
+
+.knote-word-ribbon.is-standalone::-webkit-scrollbar,
+.knote-ribbon-row::-webkit-scrollbar,
+.knote-table-ctx-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.knote-word-ribbon.is-docked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.knote-ribbon-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.knote-ribbon-spacer {
+  flex: 1 1 auto;
+  min-width: 4px;
 }
 
 .knote-ribbon-group {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
+}
+
+.knote-combo-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+.knote-combo-trigger:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong, rgba(15, 23, 42, 0.24));
+}
+
+.knote-combo-trigger.active {
+  border-color: var(--gn-blue);
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+}
+
+.knote-combo-trigger.is-style {
+  width: 68px;
+}
+
+.knote-combo-trigger.is-family {
+  width: 102px;
+}
+
+.knote-combo-trigger.is-zoom {
+  min-width: 66px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  padding: 0 6px 0 8px;
+}
+
+.knote-combo-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knote-combo-chev {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.knote-combo-trigger.active .knote-combo-chev {
+  color: var(--gn-blue);
+}
+
+.knote-style-popover,
+.knote-family-popover,
+.knote-zoom-popover,
+.knote-wsb-popover {
+  position: fixed;
+  z-index: 2680;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 12px 32px rgba(15, 23, 42, 0.16),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+  animation: subbar-enter 0.13s ease-out;
+}
+
+[data-theme='dark'] .knote-style-popover,
+[data-theme='dark'] .knote-family-popover,
+[data-theme='dark'] .knote-zoom-popover,
+[data-theme='dark'] .knote-wsb-popover {
+  background: #1c1c21;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+}
+
+.knote-style-popover {
+  width: 188px;
+}
+
+.knote-family-popover {
+  width: 212px;
+  max-height: 312px;
+  overflow-y: auto;
+}
+
+.knote-zoom-popover {
+  width: 178px;
+}
+
+.knote-zoom-popover.is-lh {
+  width: 152px;
+}
+
+.knote-style-opt,
+.knote-family-opt,
+.knote-zoom-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s, color 0.1s;
+}
+
+.knote-style-opt:hover,
+.knote-family-opt:hover,
+.knote-zoom-opt:hover {
+  background: var(--bg-hover);
+}
+
+.knote-style-opt.active,
+.knote-family-opt.active,
+.knote-zoom-opt.active {
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+  font-weight: 600;
+}
+
+.knote-style-preview.is-p {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.knote-style-preview.is-h1 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.knote-style-preview.is-h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.knote-style-preview.is-h3 {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.knote-style-preview.is-quote {
+  font-size: 12px;
+  font-style: italic;
+  padding-left: 7px;
+  border-left: 2px solid var(--gn-blue);
+  color: var(--text-secondary);
+}
+
+.knote-style-hint,
+.knote-family-right,
+.knote-zoom-opt-hint {
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.knote-style-opt.active .knote-style-hint,
+.knote-family-opt.active .knote-family-right,
+.knote-zoom-opt.active .knote-zoom-opt-hint {
+  color: var(--gn-blue);
+}
+
+.knote-family-name {
+  font-size: 13px;
+}
+
+/* Contextual Table Editing Strip */
+.knote-table-ctx-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 4px 10px;
+  background: var(--gn-blue-soft);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.22);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  animation: subbar-enter 0.14s ease-out;
+}
+
+.knote-table-ctx-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--gn-blue);
+  padding: 0 6px 0 2px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.knote-table-ctx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.knote-table-ctx-btn:hover {
+  background: var(--gn-blue);
+  color: #ffffff;
+  border-color: var(--gn-blue);
+}
+
+.knote-table-ctx-btn.is-danger {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+.knote-table-ctx-btn.is-danger:hover {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+.knote-table-ctx-sep {
+  width: 1px;
+  height: 13px;
+  background: rgba(59, 130, 246, 0.24);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Word / Google Docs Synchronized Horizontal Centimeter Ruler */
+.knote-word-ruler {
+  position: relative;
+  height: 25px;
+  background: #dce1ea;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+[data-theme='dark'] .knote-word-ruler {
+  background: #141821;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.knote-ruler-track {
+  position: relative;
+  height: 100%;
+  will-change: transform;
+}
+
+.knote-ruler-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #d0d7e3;
+}
+
+[data-theme='dark'] .knote-ruler-margin {
+  background: #1a202c;
+}
+
+.knote-ruler-margin.is-left {
+  left: 0;
+}
+
+.knote-ruler-margin.is-right {
+  right: 0;
+}
+
+.knote-ruler-printable {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  background: #ffffff;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme='dark'] .knote-ruler-printable {
+  background: #232836;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.knote-ruler-tick {
+  position: absolute;
+  bottom: 3px;
+  width: 1px;
+  background: rgba(71, 85, 105, 0.45);
+  pointer-events: none;
+  transform: translateX(-0.5px);
+}
+
+[data-theme='dark'] .knote-ruler-tick {
+  background: rgba(203, 213, 225, 0.35);
+}
+
+.knote-ruler-tick.is-half {
+  height: 4px;
+}
+
+.knote-ruler-tick.is-major {
+  height: 7px;
+  background: rgba(51, 65, 85, 0.65);
+}
+
+[data-theme='dark'] .knote-ruler-tick.is-major {
+  background: rgba(226, 232, 240, 0.55);
+}
+
+.knote-ruler-num {
+  position: absolute;
+  top: -12px;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #475569;
+}
+
+[data-theme='dark'] .knote-ruler-num {
+  color: #94a3b8;
+}
+
+.knote-ruler-handle {
+  position: absolute;
+  bottom: 1px;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 7px solid var(--gn-blue);
+  background: transparent;
+  transform: translateX(-5px);
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.12s, border-top-color 0.12s;
+}
+
+.knote-ruler-handle:hover {
+  transform: translateX(-5px) scale(1.18);
+  border-top-color: #1d4ed8;
+}
+
+/* Word L-Shaped Printable Margin Crop Marks */
+.a4-crop-mark {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.a4-crop-mark.is-tl {
+  border-right: 1px solid rgba(148, 163, 184, 0.48);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.48);
+  transform: translate(-100%, -100%);
+}
+
+.a4-crop-mark.is-tr {
+  border-left: 1px solid rgba(148, 163, 184, 0.48);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.48);
+  transform: translate(100%, -100%);
+}
+
+.a4-crop-mark.is-bl {
+  border-right: 1px solid rgba(148, 163, 184, 0.48);
+  border-top: 1px solid rgba(148, 163, 184, 0.48);
+  transform: translate(-100%, 100%);
+}
+
+.a4-crop-mark.is-br {
+  border-left: 1px solid rgba(148, 163, 184, 0.48);
+  border-top: 1px solid rgba(148, 163, 184, 0.48);
+  transform: translate(100%, 100%);
+}
+
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .a4-crop-mark {
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+/* Authentic Microsoft Word Bottom Status Bar */
+.knote-word-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  gap: 8px;
+  user-select: none;
+}
+
+[data-theme='dark'] .knote-word-statusbar {
+  background: #14171f;
+}
+
+.knote-wsb-left,
+.knote-wsb-right,
+.knote-wsb-modes,
+.knote-word-zoom-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.knote-wsb-btn,
+.knote-wsb-zoom-pct {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.12s, color 0.12s;
+}
+
+.knote-wsb-btn:hover,
+.knote-wsb-zoom-pct:hover,
+.knote-wsb-zoom-pct.active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.knote-wsb-zoom-pct {
+  font-weight: 600;
+  min-width: 52px;
+  justify-content: center;
+}
+
+.knote-wsb-pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.knote-wsb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.knote-wsb-icon:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.knote-wsb-icon.active {
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+}
+
+.knote-wsb-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.knote-word-zoom-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 82px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border-strong, rgba(15, 23, 42, 0.2));
+  outline: none;
+  cursor: pointer;
+  margin: 0 2px;
+}
+
+.standalone-notebook-shell .knote-word-zoom-slider {
+  width: 108px;
+}
+
+.knote-word-zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--gn-blue);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  cursor: grab;
+  transition: transform 0.1s;
+}
+
+.knote-word-zoom-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.knote-wsb-page-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.knote-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.knote-stats-row strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Resizable TipTap Table Handles & Selected Cell Highlight */
+.ProseMirror .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -2px;
+  width: 4px;
+  background-color: var(--gn-blue);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
+.ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(59, 130, 246, 0.14);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ProseMirror table td,
+.ProseMirror table th {
+  position: relative;
+}
+
+@media (max-width: 1020px) {
+  .global-note-panel .knote-word-zoom-slider {
+    display: none;
+  }
 }
 
 .knote-font-select {

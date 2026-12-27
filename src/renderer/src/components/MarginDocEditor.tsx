@@ -26,20 +26,34 @@ export interface DocFormatEventDetail {
   scope?: 'margin' | 'global'
   page?: number
   command:
+    | 'undo'
+    | 'redo'
     | 'bold'
     | 'italic'
     | 'underline'
     | 'strike'
+    | 'subscript'
+    | 'superscript'
     | 'foreColor'
     | 'hiliteColor'
     | 'fontFamily'
     | 'fontSize'
     | 'textAlign'
+    | 'lineHeight'
+    | 'indent'
+    | 'outdent'
     | 'clearFormat'
     | 'formatBlock'
     | 'insertUnorderedList'
     | 'insertOrderedList'
     | 'insertTable'
+    | 'tableAddRowBefore'
+    | 'tableAddRowAfter'
+    | 'tableAddColBefore'
+    | 'tableAddColAfter'
+    | 'tableDeleteRow'
+    | 'tableDeleteCol'
+    | 'tableDelete'
     | 'toggleTaskList'
     | 'insertMath'
     | 'appendLinkQuote'
@@ -53,19 +67,26 @@ export interface DocFormatEventDetail {
 }
 
 export interface EditorFormatState {
-  block: 'p' | 'h1' | 'h2' | 'h3'
+  block: 'p' | 'h1' | 'h2' | 'h3' | 'blockquote'
   fontFamily: string
   fontSize: number
   bold: boolean
   italic: boolean
   underline: boolean
   strike: boolean
+  subscript?: boolean
+  superscript?: boolean
   color: string
   highlight: string
-  textAlign: 'left' | 'center' | 'right'
+  textAlign: 'left' | 'center' | 'right' | 'justify'
+  lineHeight?: string
+  indent?: number
   bulletList: boolean
   orderedList: boolean
   taskList: boolean
+  inTable?: boolean
+  canUndo?: boolean
+  canRedo?: boolean
 }
 
 interface MarginDocEditorProps {

@@ -3,22 +3,29 @@ import katex from 'katex'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlignCenter,
+  AlignJustify,
   AlignLeft,
   AlignRight,
+  ArrowUpDown,
   ArrowUpRight,
   Bold,
   BookText,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
   Crop,
   FileDown,
   FilePlus2,
+  FileText,
   Folder,
   GraduationCap,
   HelpCircle,
   Highlighter,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
+  LayoutGrid,
   Link2,
   List,
   ListOrdered,
@@ -28,14 +35,22 @@ import {
   Moon,
   Pencil,
   Plus,
+  Quote,
+  Redo2,
   RemoveFormatting,
+  Ruler,
+  ScrollText,
   Sigma,
   SlidersHorizontal,
   Sticker,
   Strikethrough,
+  Subscript,
   Sun,
+  Superscript,
   Table as TableIcon,
+  Trash2,
   Underline,
+  Undo2,
   X
 } from 'lucide-react'
 import type { CourseFolder, FloatingImage, HighlightRect } from '@shared/types'
@@ -57,7 +72,6 @@ import { FloatingImageCard } from './FloatingImageCard'
 import { WindowControls } from './WindowControls'
 import { type NoteTemplateKind } from '../utils/noteTemplates'
 import { runThemeTransition } from '../utils/themeTransition'
-import { LayoutGrid } from 'lucide-react'
 
 interface GlobalNotePanelProps {
   standalone?: boolean
@@ -77,15 +91,39 @@ interface GlobalNotePanelProps {
 }
 
 const A4_PAGE_GAP = 18
+const PX_PER_CM = 37.7952756
+const ZOOM_PRESETS = [50, 75, 90, 100, 125, 150, 200] as const
+
+const DOC_STYLE_OPTIONS: {
+  value: EditorFormatState['block']
+  label: string
+  hint: string
+  previewClass: string
+}[] = [
+  { value: 'p', label: '正文', hint: '11 pt', previewClass: 'is-p' },
+  { value: 'h1', label: '標題 1', hint: '18 pt', previewClass: 'is-h1' },
+  { value: 'h2', label: '標題 2', hint: '14 pt', previewClass: 'is-h2' },
+  { value: 'h3', label: '標題 3', hint: '12 pt', previewClass: 'is-h3' },
+  { value: 'blockquote', label: '引言', hint: '引用區塊', previewClass: 'is-quote' }
+]
+
+const DOC_LINE_HEIGHT_OPTIONS: { value: string; label: string; desc: string }[] = [
+  { value: '1', label: '1.0', desc: '單行間距' },
+  { value: '1.15', label: '1.15', desc: 'Word 預設' },
+  { value: '1.5', label: '1.5', desc: '寬鬆易讀' },
+  { value: '2', label: '2.0', desc: '雙倍行距' }
+]
 
 const DOC_FONT_FAMILIES = [
-  { label: '預設字體', value: '' },
-  { label: '微軟正黑體', value: '"Microsoft JhengHei", "PingFang TC", sans-serif' },
-  { label: '思源宋體', value: '"Noto Serif TC", "PMingLiU", Georgia, serif' },
-  { label: '標楷體', value: '"DFKai-SB", "BiauKai", "Kaiti TC", serif' },
-  { label: 'Inter', value: '"Inter", "Segoe UI", sans-serif' },
-  { label: 'Georgia', value: 'Georgia, "Times New Roman", serif' },
-  { label: '等寬字體', value: '"Cascadia Code", "JetBrains Mono", Consolas, monospace' }
+  { label: '預設字體', sub: '系統 / Inter', value: '' },
+  { label: '微軟正黑體', sub: '黑體', value: '"Microsoft JhengHei", "PingFang TC", sans-serif' },
+  { label: '思源宋體', sub: '襯線', value: '"Noto Serif TC", "PMingLiU", Georgia, serif' },
+  { label: '標楷體', sub: '楷書', value: '"DFKai-SB", "BiauKai", "Kaiti TC", serif' },
+  { label: 'Calibri', sub: 'Word 預設', value: 'Calibri, "Segoe UI", "Microsoft JhengHei", sans-serif' },
+  { label: 'Times New Roman', sub: '學術襯線', value: '"Times New Roman", "PMingLiU", serif' },
+  { label: 'Georgia', sub: '優雅襯線', value: 'Georgia, "Times New Roman", serif' },
+  { label: 'Arial', sub: '無襯線', value: 'Arial, Helvetica, sans-serif' },
+  { label: '等寬字體', sub: '程式碼', value: '"Cascadia Code", "JetBrains Mono", Consolas, monospace' }
 ]
 
 const DOC_FONT_SIZES = [
@@ -139,14 +177,45 @@ const DEFAULT_FMT_STATE: EditorFormatState = {
   italic: false,
   underline: false,
   strike: false,
+  subscript: false,
+  superscript: false,
   fontFamily: '',
   fontSize: 11,
   color: '#111827',
   highlight: 'transparent',
   textAlign: 'left',
+  lineHeight: '',
+  indent: 0,
   bulletList: false,
   orderedList: false,
-  taskList: false
+  taskList: false,
+  inTable: false,
+  canUndo: false,
+  canRedo: false
+}
+
+function computeDocStats(html: string): { words: number; chars: number; paragraphs: number } {
+  if (!html) return { words: 0, chars: 0, paragraphs: 0 }
+  const stripped = html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<div[^>]*gn-page-break[^>]*>[\s\S]*?<\/div>/gi, ' ')
+    .replace(/<figcaption[\s\S]*?<\/figcaption>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+  const chars = stripped.replace(/\s+/g, '').length
+  const cjkMatches = stripped.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g)
+  const nonCjk = stripped.replace(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
+  const latinWords = nonCjk.trim() ? nonCjk.trim().split(/\s+/).filter(Boolean).length : 0
+  const words = (cjkMatches ? cjkMatches.length : 0) + latinWords
+  const paraMatches = html.match(/<(p|h1|h2|h3|li|blockquote)\b/gi)
+  const paragraphs = paraMatches ? paraMatches.length : chars > 0 ? 1 : 0
+  return { words, chars, paragraphs }
 }
 
 function shortPdfTitle(name: string | null | undefined): string {
@@ -176,7 +245,9 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     activeNotebookId,
     activeNotebook,
     notebooksList,
-    globalScale,
+    noteZoomMode,
+    noteZoomPct,
+    showNoteRuler,
     noteLayoutMode,
     notePageSize,
     cheatSheetColumns,
@@ -195,7 +266,10 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     addCrossPdfLink,
     addFloatingImage,
     deleteFloatingImage,
-    setGlobalScale,
+    setNoteZoomPct,
+    stepNoteZoom,
+    resetNoteZoomFit,
+    setShowNoteRuler,
     setNoteLayoutMode,
     setNotePageSize,
     setCheatSheetColumns,
@@ -221,7 +295,9 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       activeNotebookId: s.activeNotebookId,
       activeNotebook: s.activeNotebook,
       notebooksList: s.notebooksList,
-      globalScale: s.globalScale,
+      noteZoomMode: s.noteZoomMode,
+      noteZoomPct: s.noteZoomPct,
+      showNoteRuler: s.showNoteRuler,
       noteLayoutMode: s.noteLayoutMode,
       notePageSize: s.notePageSize,
       cheatSheetColumns: s.cheatSheetColumns,
@@ -240,7 +316,10 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       addCrossPdfLink: s.addCrossPdfLink,
       addFloatingImage: s.addFloatingImage,
       deleteFloatingImage: s.deleteFloatingImage,
-      setGlobalScale: s.setGlobalScale,
+      setNoteZoomPct: s.setNoteZoomPct,
+      stepNoteZoom: s.stepNoteZoom,
+      resetNoteZoomFit: s.resetNoteZoomFit,
+      setShowNoteRuler: s.setShowNoteRuler,
       setNoteLayoutMode: s.setNoteLayoutMode,
       setNotePageSize: s.setNotePageSize,
       setCheatSheetColumns: s.setCheatSheetColumns,
@@ -317,6 +396,26 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
   const [bgColorAnchor, setBgColorAnchor] = useState<{ top: number; left: number } | null>(null)
   const [showFontSizePopover, setShowFontSizePopover] = useState(false)
   const [fontSizeAnchor, setFontSizeAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showStylePopover, setShowStylePopover] = useState(false)
+  const [styleAnchor, setStyleAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showFamilyPopover, setShowFamilyPopover] = useState(false)
+  const [familyAnchor, setFamilyAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showLineHeightPopover, setShowLineHeightPopover] = useState(false)
+  const [lineHeightAnchor, setLineHeightAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showAlignPopover, setShowAlignPopover] = useState(false)
+  const [alignAnchor, setAlignAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showZoomPopover, setShowZoomPopover] = useState(false)
+  const [zoomAnchor, setZoomAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showPageJumpPopover, setShowPageJumpPopover] = useState(false)
+  const [pageJumpAnchor, setPageJumpAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [showStatsPopover, setShowStatsPopover] = useState(false)
+  const [statsAnchor, setStatsAnchor] = useState<{ top: number; left: number } | null>(null)
+  const [activeNotePage, setActiveNotePage] = useState(1)
+  const [deskScrollLeft, setDeskScrollLeft] = useState(0)
+  const [paperOffsetLeft, setPaperOffsetLeft] = useState(0)
+  const [flowStageHeight, setFlowStageHeight] = useState(680)
+  const hoveredPanelRef = useRef(false)
+  const scaleBoxRef = useRef<HTMLDivElement | null>(null)
   const [fmtState, setFmtState] = useState<EditorFormatState>(DEFAULT_FMT_STATE)
   const [sizeInputDraft, setSizeInputDraft] = useState('11')
   const sizeInputEditingRef = useRef(false)
@@ -376,11 +475,16 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       showMathPopover ||
       showTextColorPopover ||
       showBgColorPopover ||
-      showFontSizePopover
+      showFontSizePopover ||
+      showStylePopover ||
+      showFamilyPopover ||
+      showLineHeightPopover ||
+      showAlignPopover ||
+      showZoomPopover ||
+      showPageJumpPopover ||
+      showStatsPopover
     if (!anyOpen) return
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.closest('.popover-wrap') || target.closest('.gn-fixed-popover'))) return
+    const closeAll = () => {
       setShowLayoutPopover(false)
       setShowPickerPopover(false)
       setShowLinkNotePopover(false)
@@ -389,18 +493,21 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       setShowTextColorPopover(false)
       setShowBgColorPopover(false)
       setShowFontSizePopover(false)
+      setShowStylePopover(false)
+      setShowFamilyPopover(false)
+      setShowLineHeightPopover(false)
+      setShowAlignPopover(false)
+      setShowZoomPopover(false)
+      setShowPageJumpPopover(false)
+      setShowStatsPopover(false)
+    }
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.closest('.popover-wrap') || target.closest('.gn-fixed-popover'))) return
+      closeAll()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowLayoutPopover(false)
-        setShowPickerPopover(false)
-        setShowLinkNotePopover(false)
-        setShowQuickLinkMenu(false)
-        setShowMathPopover(false)
-        setShowTextColorPopover(false)
-        setShowBgColorPopover(false)
-        setShowFontSizePopover(false)
-      }
+      if (e.key === 'Escape') closeAll()
     }
     window.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('keydown', onKey)
@@ -416,7 +523,14 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     showMathPopover,
     showTextColorPopover,
     showBgColorPopover,
-    showFontSizePopover
+    showFontSizePopover,
+    showStylePopover,
+    showFamilyPopover,
+    showLineHeightPopover,
+    showAlignPopover,
+    showZoomPopover,
+    showPageJumpPopover,
+    showStatsPopover
   ])
 
   // Keep default folder synced when switching PDFs from different course folders
@@ -505,10 +619,17 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
         : 48
   const fitScale = isFlow
     ? 1
-    : Math.min(1, Math.max(0.32, (deskWidth - 12) / logicalWidth))
-  const paperScale = isFlow
-    ? 1
-    : Math.max(0.3, Math.min(2.0, fitScale * globalScale))
+    : Math.min(1.15, Math.max(0.32, (deskWidth - 16) / logicalWidth))
+  const paperScale =
+    noteZoomMode === 'fit'
+      ? fitScale
+      : Math.max(0.25, Math.min(2.5, noteZoomPct / 100))
+  const effectiveZoomPct = Math.round(paperScale * 100)
+
+  const docStats = useMemo(
+    () => computeDocStats(activeNotebook?.content || ''),
+    [activeNotebook?.content]
+  )
 
   const a4Metrics: A4PageMetrics | undefined = useMemo(() => {
     if (isFlow) return undefined
@@ -522,7 +643,128 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
 
   const totalStackHeight = a4Metrics
     ? pageCount * a4Metrics.pageHeight + Math.max(0, pageCount - 1) * A4_PAGE_GAP
-    : 680
+    : Math.max(680, flowStageHeight)
+
+  // Keep flow-mode stage height measured accurately so CSS transform scaling has exact scroll height
+  useEffect(() => {
+    if (!isFlow) return
+    const stageEl = stageRef.current
+    if (!stageEl) return
+    const syncH = () => {
+      const h = Math.max(680, Math.ceil(stageEl.scrollHeight))
+      setFlowStageHeight((prev) => (Math.abs(prev - h) > 2 ? h : prev))
+    }
+    syncH()
+    const ro = new ResizeObserver(syncH)
+    ro.observe(stageEl)
+    return () => ro.disconnect()
+  }, [isFlow, activeNotebook?.id, logicalWidth])
+
+  // Sync ruler position (pixel-locked to A4 sheet) and live scrolled page indicator
+  useEffect(() => {
+    const deskEl = deskRef.current
+    if (!deskEl) return
+    const syncScroll = () => {
+      const sb = scaleBoxRef.current
+      setDeskScrollLeft(deskEl.scrollLeft)
+      if (sb) {
+        setPaperOffsetLeft(sb.offsetLeft)
+      }
+      if (!isFlow) {
+        const stride = logicalPageHeight + A4_PAGE_GAP
+        const logicalScroll = deskEl.scrollTop / Math.max(0.1, paperScale) + 140
+        const nextPage = Math.max(1, Math.min(pageCount, Math.floor(logicalScroll / stride) + 1))
+        setActiveNotePage(nextPage)
+      } else {
+        setActiveNotePage(1)
+      }
+    }
+    syncScroll()
+    deskEl.addEventListener('scroll', syncScroll, { passive: true })
+    const ro = new ResizeObserver(syncScroll)
+    ro.observe(deskEl)
+    if (scaleBoxRef.current) ro.observe(scaleBoxRef.current)
+    return () => {
+      deskEl.removeEventListener('scroll', syncScroll)
+      ro.disconnect()
+    }
+  }, [isFlow, logicalPageHeight, pageCount, paperScale, deskWidth, activeNotebook?.id, panelWidth, standalone])
+
+  // 60fps cursor-centered trackpad pinch & Ctrl/Cmd+Wheel zoom on the A4 / Flow desk
+  const paperScaleRef = useRef(paperScale)
+  paperScaleRef.current = paperScale
+  useEffect(() => {
+    const deskEl = deskRef.current
+    if (!deskEl) return
+    let rafId: number | null = null
+    let pendingTarget: { pct: number; docX: number; docY: number; cursorX: number; cursorY: number } | null = null
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      const curScale = paperScaleRef.current
+      const deskRect = deskEl.getBoundingClientRect()
+      const sb = scaleBoxRef.current
+      const offsetL = sb ? sb.offsetLeft : 0
+      const cursorX = e.clientX - deskRect.left
+      const cursorY = e.clientY - deskRect.top
+      const docX = (deskEl.scrollLeft + cursorX - offsetL) / Math.max(0.1, curScale)
+      const docY = (deskEl.scrollTop + cursorY - 18) / Math.max(0.1, curScale)
+
+      const clampedDelta = Math.max(-100, Math.min(100, e.deltaY))
+      const factor = Math.exp(-clampedDelta * 0.0038)
+      const nextPct = Math.round(Math.max(25, Math.min(250, curScale * factor * 100)))
+      paperScaleRef.current = nextPct / 100
+      pendingTarget = { pct: nextPct, docX, docY, cursorX, cursorY }
+
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null
+          const target = pendingTarget
+          pendingTarget = null
+          if (!target) return
+          setNoteZoomPct(target.pct)
+          requestAnimationFrame(() => {
+            const newScale = target.pct / 100
+            const newOffsetL = scaleBoxRef.current ? scaleBoxRef.current.offsetLeft : 0
+            deskEl.scrollLeft = Math.max(0, target.docX * newScale + newOffsetL - target.cursorX)
+            deskEl.scrollTop = Math.max(0, target.docY * newScale + 18 - target.cursorY)
+          })
+        })
+      }
+    }
+
+    deskEl.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      deskEl.removeEventListener('wheel', onWheel)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+    }
+  }, [setNoteZoomPct, activeNotebook?.id])
+
+  // Keyboard zoom shortcuts (Ctrl/Cmd + =, -, 0, Shift+0) scoped to active/hovered Note panel
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      if (document.querySelector('.knote-settings-backdrop')) return
+      const activeInPanel = Boolean(panelRef.current?.contains(document.activeElement))
+      if (!standalone && !activeInPanel && !hoveredPanelRef.current) return
+      const k = e.key.toLowerCase()
+      if (k === '=' || k === '+') {
+        e.preventDefault()
+        stepNoteZoom(1, Math.round(paperScaleRef.current * 100))
+      } else if (k === '-') {
+        e.preventDefault()
+        stepNoteZoom(-1, Math.round(paperScaleRef.current * 100))
+      } else if (k === '0') {
+        e.preventDefault()
+        if (e.shiftKey) resetNoteZoomFit()
+        else setNoteZoomPct(100)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [standalone, stepNoteZoom, resetNoteZoomFit, setNoteZoomPct])
 
   // Listen for free-floating crop drops (from PDF "摘錄到筆記" or direct drag-and-drop!)
   useEffect(() => {
@@ -887,6 +1129,100 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     setShowTextColorPopover(false)
     setShowBgColorPopover(false)
     setShowFontSizePopover(false)
+    setShowStylePopover(false)
+    setShowFamilyPopover(false)
+    setShowLineHeightPopover(false)
+    setShowAlignPopover(false)
+    setShowZoomPopover(false)
+    setShowPageJumpPopover(false)
+    setShowStatsPopover(false)
+  }
+
+  const toggleAlignPopover = (el: HTMLElement) => {
+    const wasOpen = showAlignPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setAlignAnchor(computePopoverAnchor(el, 132, 148))
+    setShowAlignPopover(true)
+  }
+
+  const computeUpwardAnchor = (el: HTMLElement, popWidth: number, estHeight = 250) => {
+    const r = el.getBoundingClientRect()
+    const left = Math.max(12, Math.min(window.innerWidth - popWidth - 12, r.right - popWidth))
+    const top = Math.max(44, r.top - estHeight - 8)
+    return { top, left }
+  }
+
+  const toggleStylePopover = (el: HTMLElement) => {
+    const wasOpen = showStylePopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setStyleAnchor(computePopoverAnchor(el, 188, 224))
+    setShowStylePopover(true)
+  }
+
+  const toggleFamilyPopover = (el: HTMLElement) => {
+    const wasOpen = showFamilyPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setFamilyAnchor(computePopoverAnchor(el, 212, 312))
+    setShowFamilyPopover(true)
+  }
+
+  const toggleLineHeightPopover = (el: HTMLElement) => {
+    const wasOpen = showLineHeightPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setLineHeightAnchor(computePopoverAnchor(el, 152, 160))
+    setShowLineHeightPopover(true)
+  }
+
+  const toggleZoomPopover = (el: HTMLElement, upward = false) => {
+    const wasOpen = showZoomPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    setZoomAnchor(
+      upward ? computeUpwardAnchor(el, 178, 286) : computePopoverAnchor(el, 178, 286)
+    )
+    setShowZoomPopover(true)
+  }
+
+  const togglePageJumpPopover = (el: HTMLElement) => {
+    const wasOpen = showPageJumpPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    const r = el.getBoundingClientRect()
+    const estH = Math.min(260, 48 + pageCount * 28)
+    setPageJumpAnchor({
+      top: Math.max(44, r.top - estH - 8),
+      left: Math.max(12, Math.min(window.innerWidth - 156, r.left))
+    })
+    setShowPageJumpPopover(true)
+  }
+
+  const toggleStatsPopover = (el: HTMLElement) => {
+    const wasOpen = showStatsPopover
+    closeAllNotePopovers()
+    if (wasOpen) return
+    const r = el.getBoundingClientRect()
+    setStatsAnchor({
+      top: Math.max(44, r.top - 156),
+      left: Math.max(12, Math.min(window.innerWidth - 208, r.left))
+    })
+    setShowStatsPopover(true)
+  }
+
+  const scrollToNotePage = (p: number) => {
+    const deskEl = deskRef.current
+    if (!deskEl) return
+    const target = Math.max(1, Math.min(pageCount, p))
+    const stride = logicalPageHeight + A4_PAGE_GAP
+    deskEl.scrollTo({
+      top: Math.max(0, Math.round((target - 1) * stride * paperScale)),
+      behavior: 'smooth'
+    })
+    setActiveNotePage(target)
+    setShowPageJumpPopover(false)
   }
 
   const togglePickerPopover = (el: HTMLElement) => {
@@ -977,11 +1313,59 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     applyFontSizeNumeric(next)
   }
 
+  const renderZoomPresetPopover = () =>
+    showZoomPopover && zoomAnchor ? (
+      <div
+        className="knote-zoom-popover gn-fixed-popover"
+        style={{ top: `${zoomAnchor.top}px`, left: `${zoomAnchor.left}px` }}
+      >
+        <button
+          type="button"
+          className={`knote-zoom-opt ${noteZoomMode === 'fit' ? 'active' : ''}`}
+          onMouseDown={keepFocus}
+          onClick={() => {
+            resetNoteZoomFit()
+            setShowZoomPopover(false)
+          }}
+        >
+          <span>適合頁寬（自動）</span>
+          {noteZoomMode === 'fit' && <Check size={12} />}
+        </button>
+        <div className="gn-insert-divider" />
+        {ZOOM_PRESETS.map((pct) => {
+          const isActive = noteZoomMode === 'custom' && noteZoomPct === pct
+          return (
+            <button
+              key={pct}
+              type="button"
+              className={`knote-zoom-opt ${isActive ? 'active' : ''}`}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setNoteZoomPct(pct)
+                setShowZoomPopover(false)
+              }}
+            >
+              <span>
+                {pct}%
+                {pct === 100 && <em className="knote-zoom-opt-hint"> 實際 A4</em>}
+              </span>
+              {isActive && <Check size={12} />}
+            </button>
+          )
+        })}
+      </div>
+    ) : null
+
   const renderWordTypographyBar = (isStandalone: boolean) => {
-    const curFontFamilyVal =
+    const curStyleObj =
+      DOC_STYLE_OPTIONS.find((opt) => opt.value === fmtState.block) ?? DOC_STYLE_OPTIONS[0]
+    const curFamilyObj =
       DOC_FONT_FAMILIES.find(
-        (f) => f.value && fmtState.fontFamily && fmtState.fontFamily.includes(f.value.split(',')[0].replace(/"/g, ''))
-      )?.value ?? ''
+        (f) =>
+          f.value &&
+          fmtState.fontFamily &&
+          fmtState.fontFamily.toLowerCase().includes(f.value.split(',')[0].replace(/"/g, '').toLowerCase())
+      ) ?? DOC_FONT_FAMILIES[0]
     const activeTextCol =
       fmtState.color && fmtState.color !== 'inherit'
         ? fmtState.color
@@ -992,567 +1376,1052 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
         : activeDocBgColor && activeDocBgColor !== 'transparent'
           ? activeDocBgColor
           : '#fef08a'
+    const zoomLabel = noteZoomMode === 'fit' ? `適寬 ${effectiveZoomPct}%` : `${effectiveZoomPct}%`
 
-    return (
-      <div className={`knote-word-ribbon ${isStandalone ? 'is-standalone' : 'is-docked'}`}>
-        {/* Group 1: Style + Font Family + Font Size */}
-        <div className="knote-ribbon-group">
-          <select
-            className="knote-font-select is-style"
-            title="段落樣式（正文 / 標題）"
+    const undoRedoGroup = (
+      <div className="knote-ribbon-group">
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="復原筆記編輯 (Ctrl+Z)"
+          aria-label="復原筆記編輯"
+          disabled={fmtState.canUndo === false}
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('undo')}
+        >
+          <Undo2 size={12.5} />
+        </button>
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="重做筆記編輯 (Ctrl+Y)"
+          aria-label="重做筆記編輯"
+          disabled={fmtState.canRedo === false}
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('redo')}
+        >
+          <Redo2 size={12.5} />
+        </button>
+      </div>
+    )
+
+    const fontStyleGroup = (
+      <div className="knote-ribbon-group">
+        {/* Custom Style Dropdown (no native OS select!) */}
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`knote-combo-trigger is-style ${showStylePopover ? 'active' : ''}`}
+            title="段落樣式（正文 / 標題 / 引言）"
             aria-label="段落樣式"
-            value={fmtState.block}
-            onChange={(e) => {
-              const v = e.target.value as 'p' | 'h1' | 'h2' | 'h3'
-              setFmtState((prev) => ({ ...prev, block: v }))
-              dispatchDocFormat('formatBlock', v)
-            }}
-          >
-            <option value="p">正文</option>
-            <option value="h1">標題 1</option>
-            <option value="h2">標題 2</option>
-            <option value="h3">標題 3</option>
-          </select>
-
-          <select
-            className="knote-font-select is-family"
-            title="選擇字型"
-            aria-label="字型"
-            value={curFontFamilyVal}
-            onChange={(e) => {
-              const v = e.target.value
-              setFmtState((prev) => ({ ...prev, fontFamily: v }))
-              dispatchDocFormat('fontFamily', v)
-            }}
-          >
-            {DOC_FONT_FAMILIES.map((f) => (
-              <option key={f.label} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-
-          <div className="knote-size-stepper popover-wrap">
-            <button
-              type="button"
-              className="knote-size-step-btn"
-              title="縮小字體 (最低可設為 5)"
-              onMouseDown={keepFocus}
-              onClick={() => stepFontSize(-1)}
-            >
-              <Minus size={10} />
-            </button>
-            <input
-              type="text"
-              inputMode="decimal"
-              className="knote-size-input"
-              aria-label="字體大小"
-              value={sizeInputDraft}
-              onFocus={(e) => {
-                sizeInputEditingRef.current = true
-                e.currentTarget.select()
-              }}
-              onChange={(e) => setSizeInputDraft(e.target.value)}
-              onBlur={() => {
-                sizeInputEditingRef.current = false
-                applyFontSizeNumeric(sizeInputDraft)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  sizeInputEditingRef.current = false
-                  applyFontSizeNumeric(sizeInputDraft)
-                } else if (e.key === 'Escape') {
-                  sizeInputEditingRef.current = false
-                  setSizeInputDraft(String(fmtState.fontSize || (isCheatSheet ? 7.5 : 11)))
-                }
-              }}
-            />
-            <button
-              type="button"
-              className={`knote-size-drop-btn ${showFontSizePopover ? 'active' : ''}`}
-              aria-label="選擇預設字體大小"
-              onMouseDown={keepFocus}
-              onClick={(e) => toggleFontSizePopover(e.currentTarget)}
-            >
-              <ChevronDown size={10} />
-            </button>
-            <button
-              type="button"
-              className="knote-size-step-btn"
-              title="放大字體 (最高 72)"
-              onMouseDown={keepFocus}
-              onClick={() => stepFontSize(1)}
-            >
-              <Plus size={10} />
-            </button>
-
-            {showFontSizePopover && fontSizeAnchor && (
-              <div
-                className="knote-size-popover gn-fixed-popover"
-                style={{ top: `${fontSizeAnchor.top}px`, left: `${fontSizeAnchor.left}px` }}
-              >
-                {DOC_FONT_SIZES.map((sz) => {
-                  const isActive = Math.abs((fmtState.fontSize || (isCheatSheet ? 7.5 : 11)) - sz) < 0.05
-                  const hint = FONT_SIZE_HINTS[sz]
-                  return (
-                    <button
-                      key={sz}
-                      type="button"
-                      className={`knote-size-opt ${isActive ? 'active' : ''}`}
-                      onMouseDown={keepFocus}
-                      onClick={() => {
-                        applyFontSizeNumeric(sz)
-                        setShowFontSizePopover(false)
-                      }}
-                    >
-                      <span className="knote-size-opt-num">{sz}</span>
-                      {hint && <span className="knote-size-opt-hint">{hint}</span>}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <span className="gn-word-sep" />
-
-        {/* Group 2: B / I / U / S + Text Color + Highlight */}
-        <div className="knote-ribbon-group">
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.bold ? 'active' : ''}`}
-            title="粗體 (Ctrl+B)"
             onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('bold')}
+            onClick={(e) => toggleStylePopover(e.currentTarget)}
           >
-            <Bold size={12.5} />
+            <span className="knote-combo-label">{curStyleObj.label}</span>
+            <ChevronDown size={11} className="knote-combo-chev" />
           </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.italic ? 'active' : ''}`}
-            title="斜體 (Ctrl+I)"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('italic')}
-          >
-            <Italic size={12.5} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.underline ? 'active' : ''}`}
-            title="底線 (Ctrl+U)"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('underline')}
-          >
-            <Underline size={12.5} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.strike ? 'active' : ''}`}
-            title="刪除線"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('strike')}
-          >
-            <Strikethrough size={12.5} />
-          </button>
-
-          {/* Word-Style Text Color Trigger + Rich Popover */}
-          <div className="popover-wrap">
-            <button
-              type="button"
-              className={`gn-word-btn knote-color-trigger ${showTextColorPopover ? 'active' : ''}`}
-              title="文字顏色"
-              onMouseDown={keepFocus}
-              onClick={(e) => toggleTextColorPopover(e.currentTarget)}
+          {showStylePopover && styleAnchor && (
+            <div
+              className="knote-style-popover gn-fixed-popover"
+              style={{ top: `${styleAnchor.top}px`, left: `${styleAnchor.left}px` }}
             >
-              <span className="knote-color-letter">
-                A
-                <span className="knote-color-bar" style={{ background: activeTextCol }} />
-              </span>
-              <ChevronDown size={10} />
-            </button>
-            {showTextColorPopover && textColorAnchor && (
-              <div
-                className="knote-color-popover gn-fixed-popover"
-                style={{ top: `${textColorAnchor.top}px`, left: `${textColorAnchor.left}px` }}
-              >
-                <div className="knote-color-pop-head">
-                  <span>文字顏色</span>
+              {DOC_STYLE_OPTIONS.map((opt) => {
+                const isActive = fmtState.block === opt.value
+                return (
                   <button
+                    key={opt.value}
                     type="button"
-                    className="knote-color-reset"
+                    className={`knote-style-opt ${isActive ? 'active' : ''}`}
                     onMouseDown={keepFocus}
                     onClick={() => {
-                      setActiveDocTextColor('#111827')
-                      dispatchDocFormat('foreColor', 'default')
-                      setShowTextColorPopover(false)
+                      setFmtState((prev) => ({ ...prev, block: opt.value }))
+                      dispatchDocFormat('formatBlock', opt.value)
+                      setShowStylePopover(false)
                     }}
                   >
-                    恢復預設
+                    <span className={`knote-style-preview ${opt.previewClass}`}>{opt.label}</span>
+                    <span className="knote-style-hint">{opt.hint}</span>
                   </button>
-                </div>
-                <div className="knote-color-grid">
-                  {WORD_TEXT_COLORS.map((c) => (
-                    <button
-                      key={c.color}
-                      type="button"
-                      className={`knote-color-swatch ${activeTextCol.toLowerCase() === c.color.toLowerCase() ? 'active' : ''}`}
-                      style={{ background: c.color }}
-                      title={c.label}
-                      onMouseDown={keepFocus}
-                      onClick={() => {
-                        setActiveDocTextColor(c.color)
-                        setFmtState((prev) => ({ ...prev, color: c.color }))
-                        dispatchDocFormat('foreColor', c.color)
-                        setShowTextColorPopover(false)
-                      }}
-                    />
-                  ))}
-                </div>
-                <label className="knote-custom-color-row">
-                  <span>自訂色盤</span>
-                  <input
-                    type="color"
-                    value={activeTextCol.startsWith('#') ? activeTextCol : '#111827'}
-                    onChange={(e) => {
-                      const col = e.target.value
-                      setActiveDocTextColor(col)
-                      setFmtState((prev) => ({ ...prev, color: col }))
-                      dispatchDocFormat('foreColor', col)
-                    }}
-                  />
-                </label>
-              </div>
-            )}
-          </div>
-
-          {/* Word-Style Text Highlight Trigger + Rich Popover */}
-          <div className="popover-wrap">
-            <button
-              type="button"
-              className={`gn-word-btn knote-color-trigger ${showBgColorPopover ? 'active' : ''}`}
-              title="文字底色 / 螢光標記"
-              onMouseDown={keepFocus}
-              onClick={(e) => toggleBgColorPopover(e.currentTarget)}
-            >
-              <span className="knote-color-letter">
-                <Highlighter size={12} />
-                <span className="knote-color-bar" style={{ background: activeHighlightCol }} />
-              </span>
-              <ChevronDown size={10} />
-            </button>
-            {showBgColorPopover && bgColorAnchor && (
-              <div
-                className="knote-color-popover gn-fixed-popover"
-                style={{ top: `${bgColorAnchor.top}px`, left: `${bgColorAnchor.left}px` }}
-              >
-                <div className="knote-color-pop-head">
-                  <span>文字醒目底色</span>
-                  <button
-                    type="button"
-                    className="knote-color-reset"
-                    onMouseDown={keepFocus}
-                    onClick={() => {
-                      setActiveDocBgColor('transparent')
-                      setFmtState((prev) => ({ ...prev, highlight: 'transparent' }))
-                      dispatchDocFormat('hiliteColor', 'transparent')
-                      setShowBgColorPopover(false)
-                    }}
-                  >
-                    無底色
-                  </button>
-                </div>
-                <div className="knote-color-grid is-bg">
-                  {WORD_HIGHLIGHT_COLORS.map((c) => (
-                    <button
-                      key={c.color}
-                      type="button"
-                      className={`knote-color-swatch ${fmtState.highlight === c.color ? 'active' : ''}`}
-                      style={{ background: c.color }}
-                      title={c.label}
-                      onMouseDown={keepFocus}
-                      onClick={() => {
-                        setActiveDocBgColor(c.color)
-                        setFmtState((prev) => ({ ...prev, highlight: c.color }))
-                        dispatchDocFormat('hiliteColor', c.color)
-                        setShowBgColorPopover(false)
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <span className="gn-word-sep" />
-
-        {/* Group 3: Alignment */}
-        <div className="knote-ribbon-group">
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.textAlign === 'left' ? 'active' : ''}`}
-            title="靠左對齊"
-            onMouseDown={keepFocus}
-            onClick={() => {
-              setFmtState((prev) => ({ ...prev, textAlign: 'left' }))
-              dispatchDocFormat('textAlign', 'left')
-            }}
-          >
-            <AlignLeft size={12.5} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.textAlign === 'center' ? 'active' : ''}`}
-            title="置中對齊"
-            onMouseDown={keepFocus}
-            onClick={() => {
-              setFmtState((prev) => ({ ...prev, textAlign: 'center' }))
-              dispatchDocFormat('textAlign', 'center')
-            }}
-          >
-            <AlignCenter size={12.5} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.textAlign === 'right' ? 'active' : ''}`}
-            title="靠右對齊"
-            onMouseDown={keepFocus}
-            onClick={() => {
-              setFmtState((prev) => ({ ...prev, textAlign: 'right' }))
-              dispatchDocFormat('textAlign', 'right')
-            }}
-          >
-            <AlignRight size={12.5} />
-          </button>
-        </div>
-
-        <span className="gn-word-sep" />
-
-        {/* Group 4: Lists, Table, Math, Cloze, Clear Format */}
-        <div className="knote-ribbon-group">
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.bulletList ? 'active' : ''}`}
-            title="項目符號清單"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('insertUnorderedList')}
-          >
-            <List size={13} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.orderedList ? 'active' : ''}`}
-            title="編號清單"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('insertOrderedList')}
-          >
-            <ListOrdered size={13} />
-          </button>
-          <button
-            type="button"
-            className={`gn-word-btn gn-word-icon ${fmtState.taskList ? 'active' : ''}`}
-            title="待辦核取清單"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('toggleTaskList')}
-          >
-            <CheckSquare size={12.5} />
-          </button>
-          <button
-            type="button"
-            className="gn-word-btn gn-word-icon"
-            title="插入 3×3 表格"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('insertTable')}
-          >
-            <TableIcon size={12.5} />
-          </button>
-
-          <div className="popover-wrap">
-            <button
-              type="button"
-              className={`gn-word-btn ${isStandalone ? '' : 'gn-word-icon'} ${showMathPopover ? 'active' : ''}`}
-              title="插入 LaTeX 數學公式"
-              onMouseDown={keepFocus}
-              onClick={(e) => toggleMathPopover(e.currentTarget)}
-            >
-              <Sigma size={12.5} />
-              {isStandalone && <span>公式</span>}
-            </button>
-            {showMathPopover && mathAnchor && (
-              <div
-                className="gn-math-popover gn-fixed-popover"
-                style={{ top: `${mathAnchor.top}px`, left: `${mathAnchor.left}px` }}
-              >
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="輸入 LaTeX，例如 \sum_{i=1}^n x_i"
-                  value={mathInput}
-                  onChange={(e) => setMathInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      handleInsertMath()
-                    } else if (e.key === 'Escape') {
-                      setShowMathPopover(false)
-                    }
-                  }}
-                />
-                {mathPreviewHtml && (
-                  <div
-                    className="gn-math-preview"
-                    dangerouslySetInnerHTML={{ __html: mathPreviewHtml }}
-                  />
-                )}
-                <div className="gn-math-actions">
-                  <button className="gn-word-btn" onClick={() => setShowMathPopover(false)}>
-                    取消
-                  </button>
-                  <button className="gn-word-btn gn-word-primary" onClick={handleInsertMath}>
-                    插入公式
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className={`gn-word-btn ${isStandalone ? '' : 'gn-word-icon'}`}
-            title="挖空背書遮罩"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('toggleCloze')}
-          >
-            <Sticker size={12.5} />
-            {isStandalone && <span>挖空</span>}
-          </button>
-
-          <button
-            type="button"
-            className="gn-word-btn gn-word-icon"
-            title="清除所選文字格式"
-            onMouseDown={keepFocus}
-            onClick={() => dispatchDocFormat('clearFormat')}
-          >
-            <RemoveFormatting size={12.5} />
-          </button>
-
-          {!isStandalone && (
-            <button
-              type="button"
-              className="gn-word-btn gn-word-icon"
-              title="插入分頁符號 (Ctrl+Enter)"
-              aria-label="插入分頁符號"
-              onMouseDown={keepFocus}
-              onClick={() => dispatchDocFormat('insertPageBreak')}
-            >
-              <FilePlus2 size={12.5} />
-            </button>
+                )
+              })}
+            </div>
           )}
         </div>
 
-        {isStandalone && (
-          <>
-            <span className="gn-word-sep" />
-            <div className="knote-ribbon-group">
-              <div className="popover-wrap">
+        {/* Custom Font Family Dropdown (previewed in its own typeface!) */}
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`knote-combo-trigger is-family ${showFamilyPopover ? 'active' : ''}`}
+            title="選擇字型"
+            aria-label="字型"
+            style={curFamilyObj.value ? { fontFamily: curFamilyObj.value } : undefined}
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleFamilyPopover(e.currentTarget)}
+          >
+            <span className="knote-combo-label">{curFamilyObj.label}</span>
+            <ChevronDown size={11} className="knote-combo-chev" />
+          </button>
+          {showFamilyPopover && familyAnchor && (
+            <div
+              className="knote-family-popover gn-fixed-popover"
+              style={{ top: `${familyAnchor.top}px`, left: `${familyAnchor.left}px` }}
+            >
+              {DOC_FONT_FAMILIES.map((f) => {
+                const isActive = curFamilyObj.label === f.label
+                return (
+                  <button
+                    key={f.label}
+                    type="button"
+                    className={`knote-family-opt ${isActive ? 'active' : ''}`}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      setFmtState((prev) => ({ ...prev, fontFamily: f.value }))
+                      dispatchDocFormat('fontFamily', f.value)
+                      setShowFamilyPopover(false)
+                    }}
+                  >
+                    <span
+                      className="knote-family-name"
+                      style={f.value ? { fontFamily: f.value } : undefined}
+                    >
+                      {f.label}
+                    </span>
+                    <span className="knote-family-right">
+                      {isActive ? <Check size={12} /> : f.sub}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Font Size Stepper + Dropdown */}
+        <div className="knote-size-stepper popover-wrap">
+          <button
+            type="button"
+            className="knote-size-step-btn"
+            title="縮小字體 (最低可設為 5)"
+            onMouseDown={keepFocus}
+            onClick={() => stepFontSize(-1)}
+          >
+            <Minus size={10} />
+          </button>
+          <input
+            type="text"
+            inputMode="decimal"
+            className="knote-size-input"
+            aria-label="字體大小"
+            value={sizeInputDraft}
+            onFocus={(e) => {
+              sizeInputEditingRef.current = true
+              e.currentTarget.select()
+            }}
+            onChange={(e) => setSizeInputDraft(e.target.value)}
+            onBlur={() => {
+              sizeInputEditingRef.current = false
+              applyFontSizeNumeric(sizeInputDraft)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                sizeInputEditingRef.current = false
+                applyFontSizeNumeric(sizeInputDraft)
+              } else if (e.key === 'Escape') {
+                sizeInputEditingRef.current = false
+                setSizeInputDraft(String(fmtState.fontSize || (isCheatSheet ? 7.5 : 11)))
+              }
+            }}
+          />
+          <button
+            type="button"
+            className={`knote-size-drop-btn ${showFontSizePopover ? 'active' : ''}`}
+            aria-label="選擇預設字體大小"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleFontSizePopover(e.currentTarget)}
+          >
+            <ChevronDown size={10} />
+          </button>
+          <button
+            type="button"
+            className="knote-size-step-btn"
+            title="放大字體 (最高 72)"
+            onMouseDown={keepFocus}
+            onClick={() => stepFontSize(1)}
+          >
+            <Plus size={10} />
+          </button>
+
+          {showFontSizePopover && fontSizeAnchor && (
+            <div
+              className="knote-size-popover gn-fixed-popover"
+              style={{ top: `${fontSizeAnchor.top}px`, left: `${fontSizeAnchor.left}px` }}
+            >
+              {DOC_FONT_SIZES.map((sz) => {
+                const isActive = Math.abs((fmtState.fontSize || (isCheatSheet ? 7.5 : 11)) - sz) < 0.05
+                const hint = FONT_SIZE_HINTS[sz]
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    className={`knote-size-opt ${isActive ? 'active' : ''}`}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      applyFontSizeNumeric(sz)
+                      setShowFontSizePopover(false)
+                    }}
+                  >
+                    <span className="knote-size-opt-num">{sz}</span>
+                    {hint && <span className="knote-size-opt-hint">{hint}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+
+    const formatMarksGroup = (
+      <div className="knote-ribbon-group">
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.bold ? 'active' : ''}`}
+          title="粗體 (Ctrl+B)"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('bold')}
+        >
+          <Bold size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.italic ? 'active' : ''}`}
+          title="斜體 (Ctrl+I)"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('italic')}
+        >
+          <Italic size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.underline ? 'active' : ''}`}
+          title="底線 (Ctrl+U)"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('underline')}
+        >
+          <Underline size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.strike ? 'active' : ''}`}
+          title="刪除線"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('strike')}
+        >
+          <Strikethrough size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.subscript ? 'active' : ''}`}
+          title="下標 (x₂)"
+          aria-label="下標"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('subscript')}
+        >
+          <Subscript size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.superscript ? 'active' : ''}`}
+          title="上標 (x²)"
+          aria-label="上標"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('superscript')}
+        >
+          <Superscript size={12.5} />
+        </button>
+
+        {/* Word-Style Text Color Trigger + Rich Popover */}
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`gn-word-btn knote-color-trigger ${showTextColorPopover ? 'active' : ''}`}
+            title="文字顏色"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleTextColorPopover(e.currentTarget)}
+          >
+            <span className="knote-color-letter">
+              A
+              <span className="knote-color-bar" style={{ background: activeTextCol }} />
+            </span>
+            <ChevronDown size={10} />
+          </button>
+          {showTextColorPopover && textColorAnchor && (
+            <div
+              className="knote-color-popover gn-fixed-popover"
+              style={{ top: `${textColorAnchor.top}px`, left: `${textColorAnchor.left}px` }}
+            >
+              <div className="knote-color-pop-head">
+                <span>文字顏色</span>
                 <button
                   type="button"
-                  className={`gn-word-btn ${showLinkNotePopover ? 'active' : ''}`}
+                  className="knote-color-reset"
                   onMouseDown={keepFocus}
-                  onClick={(e) => toggleLinkNotePopover(e.currentTarget)}
+                  onClick={() => {
+                    setActiveDocTextColor('#111827')
+                    dispatchDocFormat('foreColor', 'default')
+                    setShowTextColorPopover(false)
+                  }}
                 >
-                  <Link2 size={12.5} />
-                  <span>連筆記</span>
+                  恢復預設
                 </button>
-                {showLinkNotePopover && linkNoteAnchor && (
-                  <div
-                    className="gn-note-link-popover gn-fixed-popover"
-                    style={{ top: `${linkNoteAnchor.top}px`, left: `${linkNoteAnchor.left}px` }}
-                  >
-                    <div className="gn-note-link-title">連結到其他筆記文件</div>
-                    {otherNotebooks.length === 0 ? (
-                      <div className="gn-note-link-empty">按頂部 + 新建第二份筆記即可互連</div>
-                    ) : (
-                      otherNotebooks.map((n) => (
-                        <button
-                          key={n.id}
-                          className="gn-note-link-opt"
-                          onMouseDown={keepFocus}
-                          onClick={() => insertLinkToOtherNotebook(n.id, n.title)}
-                        >
-                          <BookText size={13} />
-                          <span>{n.title}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
               </div>
+              <div className="knote-color-grid">
+                {WORD_TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.color}
+                    type="button"
+                    className={`knote-color-swatch ${activeTextCol.toLowerCase() === c.color.toLowerCase() ? 'active' : ''}`}
+                    style={{ background: c.color }}
+                    title={c.label}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      setActiveDocTextColor(c.color)
+                      setFmtState((prev) => ({ ...prev, color: c.color }))
+                      dispatchDocFormat('foreColor', c.color)
+                      setShowTextColorPopover(false)
+                    }}
+                  />
+                ))}
+              </div>
+              <label className="knote-custom-color-row">
+                <span>自訂色盤</span>
+                <input
+                  type="color"
+                  value={activeTextCol.startsWith('#') ? activeTextCol : '#111827'}
+                  onChange={(e) => {
+                    const col = e.target.value
+                    setActiveDocTextColor(col)
+                    setFmtState((prev) => ({ ...prev, color: col }))
+                    dispatchDocFormat('foreColor', col)
+                  }}
+                />
+              </label>
+            </div>
+          )}
+        </div>
 
+        {/* Word-Style Text Highlight Trigger + Rich Popover */}
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`gn-word-btn knote-color-trigger ${showBgColorPopover ? 'active' : ''}`}
+            title="文字底色 / 螢光標記"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleBgColorPopover(e.currentTarget)}
+          >
+            <span className="knote-color-letter">
+              <Highlighter size={12} />
+              <span className="knote-color-bar" style={{ background: activeHighlightCol }} />
+            </span>
+            <ChevronDown size={10} />
+          </button>
+          {showBgColorPopover && bgColorAnchor && (
+            <div
+              className="knote-color-popover gn-fixed-popover"
+              style={{ top: `${bgColorAnchor.top}px`, left: `${bgColorAnchor.left}px` }}
+            >
+              <div className="knote-color-pop-head">
+                <span>文字醒目底色</span>
+                <button
+                  type="button"
+                  className="knote-color-reset"
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    setActiveDocBgColor('transparent')
+                    setFmtState((prev) => ({ ...prev, highlight: 'transparent' }))
+                    dispatchDocFormat('hiliteColor', 'transparent')
+                    setShowBgColorPopover(false)
+                  }}
+                >
+                  無底色
+                </button>
+              </div>
+              <div className="knote-color-grid is-bg">
+                {WORD_HIGHLIGHT_COLORS.map((c) => (
+                  <button
+                    key={c.color}
+                    type="button"
+                    className={`knote-color-swatch ${fmtState.highlight === c.color ? 'active' : ''}`}
+                    style={{ background: c.color }}
+                    title={c.label}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      setActiveDocBgColor(c.color)
+                      setFmtState((prev) => ({ ...prev, highlight: c.color }))
+                      dispatchDocFormat('hiliteColor', c.color)
+                      setShowBgColorPopover(false)
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+
+    const ActiveAlignIcon =
+      fmtState.textAlign === 'center'
+        ? AlignCenter
+        : fmtState.textAlign === 'right'
+          ? AlignRight
+          : fmtState.textAlign === 'justify'
+            ? AlignJustify
+            : AlignLeft
+
+    const paragraphGroup = (
+      <div className="knote-ribbon-group">
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`gn-word-btn knote-align-trigger ${showAlignPopover ? 'active' : ''}`}
+            title="對齊方式"
+            aria-label="對齊方式"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleAlignPopover(e.currentTarget)}
+          >
+            <ActiveAlignIcon size={12.5} />
+            <ChevronDown size={9.5} />
+          </button>
+          {showAlignPopover && alignAnchor && (
+            <div
+              className="knote-zoom-popover is-align gn-fixed-popover"
+              style={{ top: `${alignAnchor.top}px`, left: `${alignAnchor.left}px` }}
+            >
+              {(
+                [
+                  ['left', '靠左對齊', AlignLeft],
+                  ['center', '置中對齊', AlignCenter],
+                  ['right', '靠右對齊', AlignRight],
+                  ['justify', '左右對齊', AlignJustify]
+                ] as const
+              ).map(([val, label, IconComp]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={`knote-zoom-opt ${fmtState.textAlign === val ? 'active' : ''}`}
+                  aria-label={label}
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    setFmtState((prev) => ({ ...prev, textAlign: val }))
+                    dispatchDocFormat('textAlign', val)
+                    setShowAlignPopover(false)
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <IconComp size={12.5} />
+                    <span>{label}</span>
+                  </span>
+                  {fmtState.textAlign === val && <Check size={11} />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Line Spacing Popover */}
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`gn-word-btn gn-word-icon ${showLineHeightPopover || fmtState.lineHeight ? 'active' : ''}`}
+            title={`行距（目前 ${fmtState.lineHeight || '預設'}）`}
+            aria-label="調整行距"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleLineHeightPopover(e.currentTarget)}
+          >
+            <ArrowUpDown size={12} />
+          </button>
+          {showLineHeightPopover && lineHeightAnchor && (
+            <div
+              className="knote-zoom-popover is-lh gn-fixed-popover"
+              style={{ top: `${lineHeightAnchor.top}px`, left: `${lineHeightAnchor.left}px` }}
+            >
+              <div className="gn-note-link-title" style={{ padding: '2px 8px 4px' }}>
+                行距
+              </div>
+              {DOC_LINE_HEIGHT_OPTIONS.map((opt) => {
+                const isActive = fmtState.lineHeight === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`knote-zoom-opt ${isActive ? 'active' : ''}`}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      setFmtState((prev) => ({ ...prev, lineHeight: opt.value }))
+                      dispatchDocFormat('lineHeight', opt.value)
+                      setShowLineHeightPopover(false)
+                    }}
+                  >
+                    <span>
+                      {opt.label}
+                      <em className="knote-zoom-opt-hint"> · {opt.desc}</em>
+                    </span>
+                    {isActive && <Check size={12} />}
+                  </button>
+                )
+              })}
+              <div className="gn-insert-divider" />
               <button
                 type="button"
-                className="gn-word-btn"
-                title="插入分頁符號 (Ctrl+Enter)"
+                className={`knote-zoom-opt ${!fmtState.lineHeight ? 'active' : ''}`}
                 onMouseDown={keepFocus}
-                onClick={() => dispatchDocFormat('insertPageBreak')}
+                onClick={() => {
+                  setFmtState((prev) => ({ ...prev, lineHeight: '' }))
+                  dispatchDocFormat('lineHeight', '')
+                  setShowLineHeightPopover(false)
+                }}
               >
-                <FilePlus2 size={12.5} />
-                <span>分頁</span>
+                <span>恢復預設行距</span>
+                {!fmtState.lineHeight && <Check size={12} />}
               </button>
+            </div>
+          )}
+        </div>
 
-              <div className="popover-wrap">
-                <button
-                  type="button"
-                  className={`gn-word-btn ${showLayoutPopover ? 'active' : ''}`}
-                  title="版面與紙張底紋設定"
-                  onMouseDown={keepFocus}
-                  onClick={(e) => toggleLayoutPopover(e.currentTarget)}
-                >
-                  <SlidersHorizontal size={12.5} />
-                  <span>
-                    {noteLayoutMode === 'flow'
-                      ? '流式'
-                      : notePageSize === 'a4'
-                        ? '標準'
-                        : notePageSize === 'letter'
-                          ? '窄邊距'
-                          : notePageSize === 'cheatsheet'
-                            ? '速查表'
-                            : '橫向'}
-                  </span>
-                </button>
-                {showLayoutPopover && layoutAnchor && (
-                  <div
-                    className="gn-nb-insert-popover knote-layout-popover gn-fixed-popover"
-                    style={{ top: `${layoutAnchor.top}px`, left: `${layoutAnchor.left}px` }}
-                  >
-                    {renderLayoutPopoverContent()}
-                  </div>
-                )}
-              </div>
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="減少縮排 (Shift+Tab)"
+          aria-label="減少縮排"
+          disabled={(fmtState.indent ?? 0) <= 0}
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('outdent')}
+        >
+          <IndentDecrease size={12.5} />
+        </button>
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="增加縮排 (Tab)"
+          aria-label="增加縮排"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('indent')}
+        >
+          <IndentIncrease size={12.5} />
+        </button>
+      </div>
+    )
 
-              <div className="global-zoom-pill">
-                <button type="button" title="縮小紙張" onClick={() => setGlobalScale(globalScale - 0.1)}>
-                  <Minus size={11} />
+    const listQuoteClearGroup = (
+      <div className="knote-ribbon-group">
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.bulletList ? 'active' : ''}`}
+          title="項目符號清單"
+          aria-label="項目符號清單"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('insertUnorderedList')}
+        >
+          <List size={13} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.orderedList ? 'active' : ''}`}
+          title="編號清單"
+          aria-label="編號清單"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('insertOrderedList')}
+        >
+          <ListOrdered size={13} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.taskList ? 'active' : ''}`}
+          title="待辦核取清單"
+          aria-label="待辦核取清單"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('toggleTaskList')}
+        >
+          <CheckSquare size={12.5} />
+        </button>
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.block === 'blockquote' ? 'active' : ''}`}
+          title="引用段落"
+          aria-label="引用段落"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('formatBlock', 'blockquote')}
+        >
+          <Quote size={12} />
+        </button>
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="清除所選文字格式"
+          aria-label="清除格式"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('clearFormat')}
+        >
+          <RemoveFormatting size={12.5} />
+        </button>
+      </div>
+    )
+
+    const richInsertGroup = (
+      <div className="knote-ribbon-group">
+        <button
+          type="button"
+          className={`gn-word-btn gn-word-icon ${fmtState.inTable ? 'active' : ''}`}
+          title="插入 3×3 可調欄寬表格"
+          aria-label="插入表格"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('insertTable')}
+        >
+          <TableIcon size={12.5} />
+        </button>
+
+        <div className="popover-wrap">
+          <button
+            type="button"
+            className={`gn-word-btn gn-word-icon ${showMathPopover ? 'active' : ''}`}
+            title="插入 LaTeX 數學公式"
+            aria-label="插入公式"
+            onMouseDown={keepFocus}
+            onClick={(e) => toggleMathPopover(e.currentTarget)}
+          >
+            <Sigma size={12.5} />
+          </button>
+          {showMathPopover && mathAnchor && (
+            <div
+              className="gn-math-popover gn-fixed-popover"
+              style={{ top: `${mathAnchor.top}px`, left: `${mathAnchor.left}px` }}
+            >
+              <input
+                type="text"
+                autoFocus
+                placeholder="輸入 LaTeX，例如 \sum_{i=1}^n x_i"
+                value={mathInput}
+                onChange={(e) => setMathInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleInsertMath()
+                  } else if (e.key === 'Escape') {
+                    setShowMathPopover(false)
+                  }
+                }}
+              />
+              {mathPreviewHtml && (
+                <div
+                  className="gn-math-preview"
+                  dangerouslySetInnerHTML={{ __html: mathPreviewHtml }}
+                />
+              )}
+              <div className="gn-math-actions">
+                <button className="gn-word-btn" onClick={() => setShowMathPopover(false)}>
+                  取消
                 </button>
-                <button
-                  type="button"
-                  title={`A4 實體比例 ${logicalWidth}×${logicalPageHeight}px · 點擊重設為適應視窗`}
-                  onClick={() => setGlobalScale(1.0)}
-                >
-                  {Math.round(paperScale * 100)}%
-                </button>
-                <button type="button" title="放大紙張" onClick={() => setGlobalScale(globalScale + 0.1)}>
-                  <Plus size={11} />
+                <button className="gn-word-btn gn-word-primary" onClick={handleInsertMath}>
+                  插入公式
                 </button>
               </div>
             </div>
-          </>
-        )}
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="挖空背書遮罩"
+          aria-label="挖空遮罩"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('toggleCloze')}
+        >
+          <Sticker size={12.5} />
+        </button>
+
+        <button
+          type="button"
+          className="gn-word-btn gn-word-icon"
+          title="插入分頁符號 (Ctrl+Enter)"
+          aria-label="插入分頁符號"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('insertPageBreak')}
+        >
+          <FilePlus2 size={12.5} />
+        </button>
       </div>
+    )
+
+    const topZoomPill = (
+      <div className="popover-wrap knote-top-zoom-wrap">
+        <button
+          type="button"
+          className={`knote-combo-trigger is-zoom ${showZoomPopover ? 'active' : ''}`}
+          title="筆記縮放比例（也可在紙張上 Ctrl+滾輪 或觸控板雙指縮放）"
+          aria-label="筆記縮放比例"
+          onMouseDown={keepFocus}
+          onClick={(e) => toggleZoomPopover(e.currentTarget, false)}
+        >
+          <span className="knote-combo-label">{zoomLabel}</span>
+          <ChevronDown size={11} className="knote-combo-chev" />
+        </button>
+      </div>
+    )
+
+    if (isStandalone) {
+      return (
+        <div className="knote-word-ribbon is-standalone">
+          {undoRedoGroup}
+          <span className="gn-word-sep" />
+          {fontStyleGroup}
+          <span className="gn-word-sep" />
+          {formatMarksGroup}
+          <span className="gn-word-sep" />
+          {paragraphGroup}
+          <span className="gn-word-sep" />
+          {listQuoteClearGroup}
+          <span className="gn-word-sep" />
+          {richInsertGroup}
+          <span className="gn-word-sep" />
+          {topZoomPill}
+        </div>
+      )
+    }
+
+    // Docked side-by-side mode: clean balanced 2-row Google Docs toolbar (fits 520px with zero overflow!)
+    return (
+      <div className="knote-word-ribbon is-docked">
+        <div className="knote-ribbon-row">
+          {undoRedoGroup}
+          <span className="gn-word-sep" />
+          {fontStyleGroup}
+          <span className="gn-word-sep" />
+          {richInsertGroup}
+          <div className="knote-ribbon-spacer" />
+          {topZoomPill}
+        </div>
+        <div className="knote-ribbon-row">
+          {formatMarksGroup}
+          <span className="gn-word-sep" />
+          {paragraphGroup}
+          <span className="gn-word-sep" />
+          {listQuoteClearGroup}
+        </div>
+      </div>
+    )
+  }
+
+  const renderTableContextBar = () =>
+    fmtState.inTable ? (
+      <div className="knote-table-ctx-bar" role="toolbar" aria-label="表格操作工具列">
+        <span className="knote-table-ctx-label">表格</span>
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableAddRowBefore')}
+        >
+          +上方列
+        </button>
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableAddRowAfter')}
+        >
+          +下方列
+        </button>
+        <span className="knote-table-ctx-sep" />
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableAddColBefore')}
+        >
+          +左欄
+        </button>
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableAddColAfter')}
+        >
+          +右欄
+        </button>
+        <span className="knote-table-ctx-sep" />
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableDeleteRow')}
+        >
+          刪列
+        </button>
+        <button
+          type="button"
+          className="knote-table-ctx-btn"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableDeleteCol')}
+        >
+          刪欄
+        </button>
+        <button
+          type="button"
+          className="knote-table-ctx-btn is-danger"
+          onMouseDown={keepFocus}
+          onClick={() => dispatchDocFormat('tableDelete')}
+        >
+          <Trash2 size={11} />
+          <span>刪表</span>
+        </button>
+      </div>
+    ) : null
+
+  const cycleMarginPreset = () => {
+    if (notePageSize === 'a4') setNotePageSize('letter')
+    else if (notePageSize === 'letter') setNotePageSize('cheatsheet')
+    else setNotePageSize('a4')
+  }
+
+  const renderWordRuler = () => {
+    if (!activeNotebook || isFlow || !showNoteRuler) return null
+    const scaledW = Math.round(logicalWidth * paperScale)
+    const scaledPadX = Math.round(padX * paperScale)
+    const marginCm = (padX / PX_PER_CM).toFixed(2)
+    const totalCm = logicalWidth / PX_PER_CM
+    const leftMarginCm = padX / PX_PER_CM
+    const maxRelRight = Math.floor(totalCm - leftMarginCm)
+    const maxRelLeft = Math.floor(leftMarginCm)
+    const labelStep = paperScale < 0.55 ? 2 : 1
+
+    const ticks: React.ReactNode[] = []
+    for (let half = -maxRelLeft * 2; half <= maxRelRight * 2; half++) {
+      const cmFromMargin = half / 2
+      const posCm = leftMarginCm + cmFromMargin
+      if (posCm <= 0.1 || posCm >= totalCm - 0.1) continue
+      const xPx = posCm * PX_PER_CM * paperScale
+      const isMajor = half % 2 === 0
+      const cmInt = Math.abs(Math.round(cmFromMargin))
+      const showLabel = isMajor && cmInt > 0 && cmInt % labelStep === 0
+      ticks.push(
+        <div
+          key={half}
+          className={`knote-ruler-tick ${isMajor ? 'is-major' : 'is-half'}`}
+          style={{ left: `${xPx}px` }}
+        >
+          {showLabel && <span className="knote-ruler-num">{cmInt}</span>}
+        </div>
+      )
+    }
+
+    return (
+      <div className="knote-word-ruler" aria-hidden="false">
+        <div
+          className="knote-ruler-track"
+          style={{
+            width: `${scaledW}px`,
+            transform: `translateX(${Math.round(paperOffsetLeft - deskScrollLeft)}px)`
+          }}
+        >
+          <div className="knote-ruler-margin is-left" style={{ width: `${scaledPadX}px` }} />
+          <div className="knote-ruler-printable" style={{ left: `${scaledPadX}px`, right: `${scaledPadX}px` }} />
+          <div className="knote-ruler-margin is-right" style={{ width: `${scaledPadX}px` }} />
+          {ticks}
+          <button
+            type="button"
+            className="knote-ruler-handle is-left"
+            style={{ left: `${scaledPadX}px` }}
+            title={`左邊距：${marginCm} cm（點擊切換 標準 2.54 / 窄 1.27 / 速查 0.64 cm）`}
+            aria-label="切換紙張邊距"
+            onClick={cycleMarginPreset}
+          />
+          <button
+            type="button"
+            className="knote-ruler-handle is-right"
+            style={{ left: `${scaledW - scaledPadX}px` }}
+            title={`右邊距：${marginCm} cm（點擊切換 標準 2.54 / 窄 1.27 / 速查 0.64 cm）`}
+            aria-label="切換紙張邊距"
+            onClick={cycleMarginPreset}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  const renderWordStatusBar = () => {
+    if (!activeNotebook) return null
+    const zoomLabel = noteZoomMode === 'fit' ? `適寬 ${effectiveZoomPct}%` : `${effectiveZoomPct}%`
+    return (
+      <footer className="knote-word-statusbar" role="status" aria-label="筆記狀態列">
+        <div className="knote-wsb-left">
+          {!isFlow ? (
+            <div className="popover-wrap">
+              <button
+                type="button"
+                className="knote-wsb-btn"
+                title="點擊跳至指定頁碼"
+                onMouseDown={keepFocus}
+                onClick={(e) => togglePageJumpPopover(e.currentTarget)}
+              >
+                第 {activeNotePage} / {pageCount} 頁
+              </button>
+              {showPageJumpPopover && pageJumpAnchor && (
+                <div
+                  className="knote-wsb-popover gn-fixed-popover"
+                  style={{ top: `${pageJumpAnchor.top}px`, left: `${pageJumpAnchor.left}px`, width: 144 }}
+                >
+                  <div className="gn-note-link-title" style={{ padding: '2px 8px 4px' }}>
+                    跳至頁碼
+                  </div>
+                  <div className="knote-wsb-page-list">
+                    {Array.from({ length: pageCount }, (_, i) => {
+                      const p = i + 1
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          className={`knote-zoom-opt ${p === activeNotePage ? 'active' : ''}`}
+                          onClick={() => scrollToNotePage(p)}
+                        >
+                          <span>第 {p} 頁</span>
+                          {p === activeNotePage && <Check size={12} />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <span className="knote-wsb-pill">流式長頁</span>
+          )}
+
+          <span className="knote-wsb-sep" />
+
+          <div className="popover-wrap">
+            <button
+              type="button"
+              className="knote-wsb-btn"
+              title="查看字數與文件統計"
+              onMouseDown={keepFocus}
+              onClick={(e) => toggleStatsPopover(e.currentTarget)}
+            >
+              {docStats.words.toLocaleString()} 字
+            </button>
+            {showStatsPopover && statsAnchor && (
+              <div
+                className="knote-wsb-popover gn-fixed-popover"
+                style={{ top: `${statsAnchor.top}px`, left: `${statsAnchor.left}px`, width: 196 }}
+              >
+                <div className="gn-note-link-title" style={{ padding: '2px 6px 6px' }}>
+                  文件統計
+                </div>
+                <div className="knote-stats-row">
+                  <span>字數</span>
+                  <strong>{docStats.words.toLocaleString()}</strong>
+                </div>
+                <div className="knote-stats-row">
+                  <span>字元（不含空白）</span>
+                  <strong>{docStats.chars.toLocaleString()}</strong>
+                </div>
+                <div className="knote-stats-row">
+                  <span>段落數</span>
+                  <strong>{docStats.paragraphs.toLocaleString()}</strong>
+                </div>
+                <div className="knote-stats-row">
+                  <span>頁數</span>
+                  <strong>{isFlow ? '流式' : pageCount}</strong>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="knote-wsb-right">
+          <div className="knote-wsb-modes">
+            <button
+              type="button"
+              className={`knote-wsb-icon ${!isFlow ? 'active' : ''}`}
+              title="整頁列印版面 (A4)"
+              aria-label="整頁列印版面"
+              onClick={() => setNoteLayoutMode('paged')}
+            >
+              <FileText size={12} />
+            </button>
+            <button
+              type="button"
+              className={`knote-wsb-icon ${isFlow ? 'active' : ''}`}
+              title="流式長頁（網頁版面）"
+              aria-label="流式長頁"
+              onClick={() => setNoteLayoutMode('flow')}
+            >
+              <ScrollText size={12} />
+            </button>
+            {!isFlow && (
+              <button
+                type="button"
+                className={`knote-wsb-icon ${showNoteRuler ? 'active' : ''}`}
+                title={showNoteRuler ? '隱藏水平尺規' : '顯示水平尺規'}
+                aria-label="切換水平尺規"
+                onClick={() => setShowNoteRuler(!showNoteRuler)}
+              >
+                <Ruler size={12} />
+              </button>
+            )}
+          </div>
+
+          <span className="knote-wsb-sep" />
+
+          <div className="knote-word-zoom-bar">
+            <button
+              type="button"
+              className="knote-wsb-icon"
+              title="縮小筆記 (Ctrl+-)"
+              aria-label="縮小筆記"
+              onClick={() => stepNoteZoom(-1, effectiveZoomPct)}
+            >
+              <Minus size={11} />
+            </button>
+            <input
+              type="range"
+              className="knote-word-zoom-slider"
+              min={25}
+              max={250}
+              step={1}
+              value={effectiveZoomPct}
+              aria-label="筆記縮放滑桿"
+              title={`縮放比例：${effectiveZoomPct}%`}
+              onChange={(e) => setNoteZoomPct(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className="knote-wsb-icon"
+              title="放大筆記 (Ctrl+=)"
+              aria-label="放大筆記"
+              onClick={() => stepNoteZoom(1, effectiveZoomPct)}
+            >
+              <Plus size={11} />
+            </button>
+            <div className="popover-wrap">
+              <button
+                type="button"
+                className={`knote-wsb-zoom-pct ${showZoomPopover ? 'active' : ''}`}
+                title="選擇縮放比例或適合頁寬"
+                aria-label="選擇筆記縮放比例"
+                onMouseDown={keepFocus}
+                onClick={(e) => toggleZoomPopover(e.currentTarget, true)}
+              >
+                <span>{zoomLabel}</span>
+                <ChevronDown size={9.5} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </footer>
     )
   }
 
@@ -1665,18 +2534,19 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
 
       <div className="gn-insert-divider" />
       <div className="gn-insert-zoom-row">
-        <span>A4 實體顯示比例</span>
+        <span>顯示比例</span>
         <div className="global-zoom-pill">
-          <button onClick={() => setGlobalScale(globalScale - 0.1)}>
+          <button type="button" onClick={() => stepNoteZoom(-1, effectiveZoomPct)}>
             <Minus size={11} />
           </button>
           <button
-            title={`邏輯畫布 ${logicalWidth}×${logicalPageHeight}px · 點擊重設`}
-            onClick={() => setGlobalScale(1.0)}
+            type="button"
+            title={`邏輯畫布 ${logicalWidth}×${logicalPageHeight}px · 點擊重設為適合頁寬`}
+            onClick={resetNoteZoomFit}
           >
-            {Math.round(paperScale * 100)}%
+            {noteZoomMode === 'fit' ? `適寬 ${effectiveZoomPct}%` : `${effectiveZoomPct}%`}
           </button>
-          <button onClick={() => setGlobalScale(globalScale + 0.1)}>
+          <button type="button" onClick={() => stepNoteZoom(1, effectiveZoomPct)}>
             <Plus size={11} />
           </button>
         </div>
@@ -1827,6 +2697,12 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       ref={panelRef}
       className={standalone ? 'standalone-notebook-shell' : 'global-note-panel'}
       style={standalone ? undefined : { width: `${effectivePanelWidth}px` }}
+      onMouseEnter={() => {
+        hoveredPanelRef.current = true
+      }}
+      onMouseLeave={() => {
+        hoveredPanelRef.current = false
+      }}
     >
       {!standalone && (
         <div
@@ -1948,6 +2824,73 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
             </div>
 
             <div className="gn-bar-group">
+              <div className="popover-wrap">
+                <button
+                  type="button"
+                  className={`gn-navy-btn ${showLinkNotePopover ? 'active' : ''}`}
+                  title="連結到其他筆記文件"
+                  onMouseDown={keepFocus}
+                  onClick={(e) => toggleLinkNotePopover(e.currentTarget)}
+                >
+                  <Link2 size={13} strokeWidth={1.75} />
+                  <span>連筆記</span>
+                </button>
+                {showLinkNotePopover && linkNoteAnchor && (
+                  <div
+                    className="gn-note-link-popover gn-fixed-popover"
+                    style={{ top: `${linkNoteAnchor.top}px`, left: `${linkNoteAnchor.left}px` }}
+                  >
+                    <div className="gn-note-link-title">連結到其他筆記文件</div>
+                    {otherNotebooks.length === 0 ? (
+                      <div className="gn-note-link-empty">按頂部 + 新建第二份筆記即可互連</div>
+                    ) : (
+                      otherNotebooks.map((n) => (
+                        <button
+                          key={n.id}
+                          className="gn-note-link-opt"
+                          onMouseDown={keepFocus}
+                          onClick={() => insertLinkToOtherNotebook(n.id, n.title)}
+                        >
+                          <BookText size={13} />
+                          <span>{n.title}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="popover-wrap">
+                <button
+                  type="button"
+                  className={`gn-navy-btn ${showLayoutPopover ? 'active' : ''}`}
+                  title="版面與紙張底紋設定"
+                  onMouseDown={keepFocus}
+                  onClick={(e) => toggleLayoutPopover(e.currentTarget)}
+                >
+                  <SlidersHorizontal size={13} strokeWidth={1.75} />
+                  <span>
+                    {noteLayoutMode === 'flow'
+                      ? '流式'
+                      : notePageSize === 'a4'
+                        ? '標準'
+                        : notePageSize === 'letter'
+                          ? '窄邊距'
+                          : notePageSize === 'cheatsheet'
+                            ? '速查表'
+                            : '橫向'}
+                  </span>
+                </button>
+                {showLayoutPopover && layoutAnchor && (
+                  <div
+                    className="gn-nb-insert-popover knote-layout-popover gn-fixed-popover"
+                    style={{ top: `${layoutAnchor.top}px`, left: `${layoutAnchor.left}px` }}
+                  >
+                    {renderLayoutPopoverContent()}
+                  </div>
+                )}
+              </div>
+
               {tabs.length > 0 ? (
                 <button
                   className="gn-navy-btn"
@@ -2011,6 +2954,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
           <div className="gn-subbar">
             {renderWordTypographyBar(true)}
           </div>
+          {renderTableContextBar()}
         </>
       ) : (
         /* Docked Side-by-Side Single Ultra-Clean Header: Tabs + Unified "+ 插入" Menu + Word + Expand + Close */
@@ -2341,6 +3285,10 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
           {renderWordTypographyBar(false)}
         </div>
       )}
+      {!standalone && activeNotebook && renderTableContextBar()}
+
+      {/* Horizontal Centimeter Ruler (Microsoft Word / Google Docs) */}
+      {renderWordRuler()}
 
       {/* Main Word-Style Multi-Page OR Flow Note Desk */}
       <div
@@ -2350,9 +3298,10 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       >
         {activeNotebook ? (
           <div
+            ref={scaleBoxRef}
             className="a4-scale-box"
             style={
-              isFlow
+              isFlow && Math.abs(paperScale - 1) <= 0.005
                 ? { width: `${logicalWidth}px` }
                 : {
                     width: `${Math.round(logicalWidth * paperScale)}px`,
@@ -2366,8 +3315,11 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
               className={`global-a4-stage layout-${noteLayoutMode} tex-${notePaperTexture} ${isCheatSheet ? `is-cheatsheet cols-${cheatSheetColumns}` : ''} ${forceLightPaper ? 'force-light-paper' : ''}`}
               style={{
                 width: `${logicalWidth}px`,
-                minHeight: `${totalStackHeight}px`,
-                transform: isFlow ? undefined : `scale(${paperScale})`,
+                minHeight: isFlow ? '680px' : `${totalStackHeight}px`,
+                transform:
+                  isFlow && Math.abs(paperScale - 1) <= 0.005
+                    ? undefined
+                    : `scale(${paperScale})`,
                 transformOrigin: 'top left',
                 ['--paper-pad-y' as string]: `${padY}px`,
                 ['--paper-scale' as string]: String(paperScale)
@@ -2386,6 +3338,22 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                         marginBottom: idx < pageCount - 1 ? `${A4_PAGE_GAP}px` : 0
                       }}
                     >
+                      <span
+                        className="a4-crop-mark is-tl"
+                        style={{ top: `${padY}px`, left: `${padX}px` }}
+                      />
+                      <span
+                        className="a4-crop-mark is-tr"
+                        style={{ top: `${padY}px`, right: `${padX}px` }}
+                      />
+                      <span
+                        className="a4-crop-mark is-bl"
+                        style={{ bottom: `${padY}px`, left: `${padX}px` }}
+                      />
+                      <span
+                        className="a4-crop-mark is-br"
+                        style={{ bottom: `${padY}px`, right: `${padX}px` }}
+                      />
                       <span className="a4-bg-footer">
                         {idx + 1} / {pageCount}
                       </span>
@@ -2507,6 +3475,9 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
           </div>
         )}
       </div>
+
+      {renderWordStatusBar()}
+      {renderZoomPresetPopover()}
     </aside>
   )
 }

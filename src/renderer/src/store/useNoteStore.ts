@@ -166,6 +166,21 @@ export type NoteLayoutMode = 'paged' | 'flow'
 export type NotePageSize = 'a4' | 'letter' | 'wide' | 'cheatsheet'
 export type CheatSheetColumns = 1 | 2 | 3
 export type NotePaperTexture = 'blank' | 'warm' | 'dotted' | 'lined'
+export type NoteZoomMode = 'fit' | 'custom'
+
+export const NOTE_ZOOM_STOPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 225, 250] as const
+
+function readNumPref(key: string, min: number, max: number, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return fallback
+    const num = Number(raw)
+    if (!Number.isFinite(num)) return fallback
+    return Math.round(Math.max(min, Math.min(max, num)))
+  } catch {
+    return fallback
+  }
+}
 
 function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -266,6 +281,9 @@ interface NoteStoreState {
   cheatSheetColumns: CheatSheetColumns
   notePaperTexture: NotePaperTexture
   keepLightPaperInDark: boolean
+  noteZoomMode: NoteZoomMode
+  noteZoomPct: number
+  showNoteRuler: boolean
   selectedNoteId: string | null
   editingNoteId: string | null
   highlightedPulseId: string | null
@@ -353,6 +371,11 @@ interface NoteStoreState {
   setCheatSheetColumns: (cols: CheatSheetColumns) => void
   setNotePaperTexture: (tex: NotePaperTexture) => void
   setKeepLightPaperInDark: (val: boolean) => void
+  setNoteZoomMode: (mode: NoteZoomMode) => void
+  setNoteZoomPct: (pct: number) => void
+  stepNoteZoom: (dir: -1 | 1, currentEffectivePct?: number) => void
+  resetNoteZoomFit: () => void
+  setShowNoteRuler: (show: boolean) => void
   selectNote: (id: string | null) => void
   setEditingNote: (id: string | null) => void
   setLinkingFromNoteId: (id: string | null) => void
@@ -677,6 +700,13 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     ['blank', 'warm', 'dotted', 'lined'] as const,
     'blank'
   ),
+  noteZoomMode: readPref<NoteZoomMode>(
+    'knote_note_zoom_mode',
+    ['fit', 'custom'] as const,
+    'fit'
+  ),
+  noteZoomPct: readNumPref('knote_note_zoom_pct', 25, 250, 100),
+  showNoteRuler: readPref<'0' | '1'>('knote_note_ruler', ['0', '1'] as const, '1') === '1',
   keepLightPaperInDark:
     readPref<'0' | '1'>('knote_light_paper_in_dark', ['0', '1'] as const, '0') === '1',
   selectedNoteId: null,
@@ -1248,8 +1278,16 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     set({ activeMarginPage, activeEditorTarget: 'margin' }),
   setActiveEditorTarget: (activeEditorTarget) => set({ activeEditorTarget }),
   setScale: (scale) => set({ scale: Math.min(3.0, Math.max(0.15, Number(scale.toFixed(3)))) }),
-  setGlobalScale: (globalScale) =>
-    set({ globalScale: Math.min(1.5, Math.max(0.7, Number(globalScale.toFixed(2)))) }),
+  setGlobalScale: (globalScale) => {
+    const pct = Math.round(Math.max(25, Math.min(250, globalScale * 100)))
+    writePref('knote_note_zoom_mode', 'custom')
+    writePref('knote_note_zoom_pct', String(pct))
+    set({
+      noteZoomMode: 'custom',
+      noteZoomPct: pct,
+      globalScale: Number((pct / 100).toFixed(2))
+    })
+  },
   toggleMargin: () =>
     set((s) => ({
       marginEnabled: !s.marginEnabled,
@@ -1374,6 +1412,43 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   setKeepLightPaperInDark: (keepLightPaperInDark) => {
     writePref('knote_light_paper_in_dark', keepLightPaperInDark ? '1' : '0')
     set({ keepLightPaperInDark })
+  },
+  setNoteZoomMode: (noteZoomMode) => {
+    writePref('knote_note_zoom_mode', noteZoomMode)
+    set({ noteZoomMode })
+  },
+  setNoteZoomPct: (pct) => {
+    const clamped = Math.round(Math.max(25, Math.min(250, pct)))
+    writePref('knote_note_zoom_mode', 'custom')
+    writePref('knote_note_zoom_pct', String(clamped))
+    set({
+      noteZoomMode: 'custom',
+      noteZoomPct: clamped,
+      globalScale: Number((clamped / 100).toFixed(2))
+    })
+  },
+  stepNoteZoom: (dir, currentEffectivePct) => {
+    const s = get()
+    const base = s.noteZoomMode === 'fit' ? (currentEffectivePct ?? 100) : s.noteZoomPct
+    const next =
+      dir > 0
+        ? (NOTE_ZOOM_STOPS.find((stop) => stop > base + 1) ?? 250)
+        : ([...NOTE_ZOOM_STOPS].reverse().find((stop) => stop < base - 1) ?? 25)
+    writePref('knote_note_zoom_mode', 'custom')
+    writePref('knote_note_zoom_pct', String(next))
+    set({
+      noteZoomMode: 'custom',
+      noteZoomPct: next,
+      globalScale: Number((next / 100).toFixed(2))
+    })
+  },
+  resetNoteZoomFit: () => {
+    writePref('knote_note_zoom_mode', 'fit')
+    set({ noteZoomMode: 'fit' })
+  },
+  setShowNoteRuler: (showNoteRuler) => {
+    writePref('knote_note_ruler', showNoteRuler ? '1' : '0')
+    set({ showNoteRuler })
   },
   selectNote: (id) => set({ selectedNoteId: id }),
   setEditingNote: (id) => set({ editingNoteId: id, selectedNoteId: id ?? get().selectedNoteId }),

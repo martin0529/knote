@@ -45,16 +45,76 @@ export const TypographyAttributesExtension = Extension.create({
             default: 'left',
             parseHTML: (el) => {
               const ta = (el as HTMLElement).style?.textAlign
-              return ta === 'center' || ta === 'right' ? ta : 'left'
+              return ta === 'center' || ta === 'right' || ta === 'justify' ? ta : 'left'
             },
             renderHTML: (attrs) =>
               attrs.textAlign && attrs.textAlign !== 'left'
                 ? { style: `text-align: ${attrs.textAlign}` }
                 : {}
+          },
+          lineHeight: {
+            default: null,
+            parseHTML: (el) => {
+              const lh = (el as HTMLElement).style?.lineHeight
+              return lh ? lh.trim() : null
+            },
+            renderHTML: (attrs) =>
+              attrs.lineHeight ? { style: `line-height: ${attrs.lineHeight}` } : {}
+          },
+          indent: {
+            default: 0,
+            parseHTML: (el) => {
+              const rawAttr = (el as HTMLElement).getAttribute?.('data-indent')
+              if (rawAttr) {
+                const n = parseInt(rawAttr, 10)
+                if (Number.isFinite(n) && n > 0) return Math.min(8, n)
+              }
+              const ml = parseFloat((el as HTMLElement).style?.marginLeft || '0')
+              if (Number.isFinite(ml) && ml >= 12) return Math.min(8, Math.round(ml / 24))
+              return 0
+            },
+            renderHTML: (attrs) => {
+              const level = Number(attrs.indent) || 0
+              return level > 0
+                ? {
+                    'data-indent': String(Math.min(8, level)),
+                    style: `margin-left: ${Math.min(8, level) * 24}px`
+                  }
+                : {}
+            }
           }
         }
       }
     ]
+  }
+})
+
+// =========================================================================
+// 0b. SubscriptMark & SuperscriptMark (Word x₂ / x²)
+// =========================================================================
+export const SubscriptMark = Mark.create({
+  name: 'subscript',
+  excludes: 'superscript',
+
+  parseHTML() {
+    return [{ tag: 'sub' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['sub', mergeAttributes(HTMLAttributes), 0]
+  }
+})
+
+export const SuperscriptMark = Mark.create({
+  name: 'superscript',
+  excludes: 'subscript',
+
+  parseHTML() {
+    return [{ tag: 'sup:not(.gn-page-sup)' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['sup', mergeAttributes(HTMLAttributes), 0]
   }
 })
 

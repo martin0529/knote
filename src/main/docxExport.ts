@@ -162,6 +162,7 @@ interface InlineRunStyle {
   bgHex: string | null
   sz: number
   fontFamily?: string
+  vertAlign?: 'subscript' | 'superscript'
 }
 
 function mapCssFontToWordFonts(cssFont?: string): { eastAsia: string; ascii: string } {
@@ -367,6 +368,7 @@ export function exportGlobalNoteToDocxBytes(
           style.italic ? '<w:i/>' : '',
           style.underline ? '<w:u w:val="single"/>' : '',
           style.strike ? '<w:strike/>' : '',
+          style.vertAlign ? `<w:vertAlign w:val="${style.vertAlign}"/>` : '',
           `<w:color w:val="${style.color}"/>`,
           style.bgHex ? `<w:shd w:val="clear" w:color="auto" w:fill="${style.bgHex}"/>` : '',
           `<w:sz w:val="${style.sz}"/><w:szCs w:val="${style.sz}"/>`
@@ -402,6 +404,8 @@ export function exportGlobalNoteToDocxBytes(
       if (tagName === 'em' || tagName === 'i') next.italic = true
       if (tagName === 'u') next.underline = true
       if (tagName === 's' || tagName === 'del' || tagName === 'strike') next.strike = true
+      if (tagName === 'sub') next.vertAlign = 'subscript'
+      if (tagName === 'sup' && !/gn-page-sup/i.test(tag)) next.vertAlign = 'superscript'
       if (tagName === 'code') {
         next.code = true
         next.bgHex = 'F1F5F9'
@@ -622,13 +626,29 @@ export function exportGlobalNoteToDocxBytes(
     const isH2 = /<h2\b/i.test(rawLine)
     const isH3 = /<h3\b/i.test(rawLine)
     const isQuote = /<blockquote\b/i.test(rawLine)
-    const alignMatch = rawLine.match(/text-align\s*:\s*(left|center|right)/i)
+    const alignMatch = rawLine.match(/text-align\s*:\s*(left|center|right|justify)/i)
+    const alignVal = alignMatch?.[1]?.toLowerCase()
     const jcXml =
-      alignMatch?.[1]?.toLowerCase() === 'center'
+      alignVal === 'center'
         ? '<w:jc w:val="center"/>'
-        : alignMatch?.[1]?.toLowerCase() === 'right'
+        : alignVal === 'right'
           ? '<w:jc w:val="right"/>'
-          : ''
+          : alignVal === 'justify'
+            ? '<w:jc w:val="both"/>'
+            : ''
+    const lhMatch = rawLine.match(/line-height\s*:\s*(\d+(?:\.\d+)?)/i)
+    const parsedLh = lhMatch ? parseFloat(lhMatch[1]) : NaN
+    const customLineDxa =
+      Number.isFinite(parsedLh) && parsedLh >= 0.8 && parsedLh <= 3.5
+        ? Math.round(parsedLh * 240)
+        : null
+    const indentAttrMatch = rawLine.match(/data-indent=["'](\d+)["']/i)
+    const indentMarginMatch = rawLine.match(/margin-left\s*:\s*(\d+(?:\.\d+)?)px/i)
+    const indentLevel = indentAttrMatch
+      ? Math.min(8, parseInt(indentAttrMatch[1], 10))
+      : indentMarginMatch
+        ? Math.min(8, Math.round(parseFloat(indentMarginMatch[1]) / 24))
+        : 0
 
     const cleanedInner = rawLine
       .replace(/<\/?(?:p|div|h1|h2|h3|ul|ol|li|blockquote)\b[^>]*>/gi, '')
@@ -664,18 +684,20 @@ export function exportGlobalNoteToDocxBytes(
 
     const spacing = isCheatSheet
       ? isH1
-        ? '<w:spacing w:before="80" w:after="40" w:line="240" w:lineRule="auto"/>'
+        ? `<w:spacing w:before="80" w:after="40" w:line="${customLineDxa ?? 240}" w:lineRule="auto"/>`
         : isH2
-          ? '<w:spacing w:before="70" w:after="30" w:line="240" w:lineRule="auto"/>'
-          : '<w:spacing w:after="36" w:line="230" w:lineRule="auto"/>'
+          ? `<w:spacing w:before="70" w:after="30" w:line="${customLineDxa ?? 240}" w:lineRule="auto"/>`
+          : `<w:spacing w:after="36" w:line="${customLineDxa ?? 230}" w:lineRule="auto"/>`
       : isH1
-        ? '<w:spacing w:before="200" w:after="80" w:line="276" w:lineRule="auto"/>'
+        ? `<w:spacing w:before="200" w:after="80" w:line="${customLineDxa ?? 276}" w:lineRule="auto"/>`
         : isH2
-          ? '<w:spacing w:before="160" w:after="60" w:line="276" w:lineRule="auto"/>'
-          : '<w:spacing w:after="100" w:line="276" w:lineRule="auto"/>'
+          ? `<w:spacing w:before="160" w:after="60" w:line="${customLineDxa ?? 276}" w:lineRule="auto"/>`
+          : `<w:spacing w:after="100" w:line="${customLineDxa ?? 276}" w:lineRule="auto"/>`
     const quotePr = isQuote
       ? '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="3B82F6"/></w:pBdr><w:ind w:left="360"/>'
-      : ''
+      : indentLevel > 0
+        ? `<w:ind w:left="${indentLevel * 360}"/>`
+        : ''
 
     const prefixAnchors = pendingWrapAnchorRuns.length > 0 ? pendingWrapAnchorRuns.join('') : ''
     pendingWrapAnchorRuns = []
