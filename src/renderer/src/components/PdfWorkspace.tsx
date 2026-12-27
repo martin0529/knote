@@ -1046,7 +1046,13 @@ export const PdfWorkspace: React.FC<PdfWorkspaceProps> = ({
           />
         </Suspense>
       )}
-      {sidebarOpen && <NotesSidebar onJumpToPage={handleJumpToPage} />}
+      {sidebarOpen && (
+        <NotesSidebar
+          onJumpToPage={handleJumpToPage}
+          onJumpToSlide={handleJumpToSlide}
+          onOpenBacklinkNotebook={onOpenBacklinkNotebook}
+        />
+      )}
 
       {isDraggingFile && (
         <div className="drag-overlay">

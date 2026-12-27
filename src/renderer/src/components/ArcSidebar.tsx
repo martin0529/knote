@@ -14,6 +14,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   Pencil,
   Plus,
   Search,
@@ -346,14 +347,23 @@ export const ArcSidebar: React.FC<ArcSidebarProps> = ({
 
   const renderPickerNoteRow = (nb: NotebookSummary, showFolderHint = false) => {
     const f = nb.folderId ? folderById.get(nb.folderId) : undefined
+    const hasOpenPdf = tabs.length > 0
     return (
-      <button
+      <div
         key={nb.id}
-        type="button"
+        role="button"
+        tabIndex={0}
         className="arc-tab-picker-row"
         onClick={() => {
           setTabPickerAnchor(null)
           onOpenNotebook(nb.id, true)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setTabPickerAnchor(null)
+            onOpenNotebook(nb.id, true)
+          }
         }}
       >
         <BookText size={13} className="arc-tab-picker-row-ico is-note" />
@@ -365,7 +375,22 @@ export const ArcSidebar: React.FC<ArcSidebarProps> = ({
           </span>
         )}
         <span className="arc-tab-picker-meta mono">{nb.linkCount} 連</span>
-      </button>
+        {hasOpenPdf && (
+          <button
+            type="button"
+            className="knote-open-split-mini"
+            title="在右側並排開啟此筆記"
+            aria-label={`在右側並排開啟「${nb.title}」`}
+            onClick={(e) => {
+              e.stopPropagation()
+              setTabPickerAnchor(null)
+              onOpenNotebook(nb.id, false)
+            }}
+          >
+            <PanelRight size={12.5} />
+          </button>
+        )}
+      </div>
     )
   }
 

@@ -354,37 +354,37 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <div className="gn-guide-item is-highlight">
                   <span className="gn-guide-num">1</span>
                   <div>
-                    <strong>筆記文字 → 連到目前投影片（最常用）</strong>
+                    <strong>筆記文字 → 連到投影片</strong>
                     <p>
-                      在右側筆記<strong>選取一段字</strong> → 點上方跳出的藍色{' '}
-                      <code>↗ 連第 N 頁</code> 即完成！若想精準對位投影片特定段落，點旁邊{' '}
-                      <code>▾</code> 選「精準框選投影片位置」。也可直接按筆記標題列 <code>↗ 連 p.N</code>。
+                      反白筆記文字 → 點浮動條{' '}
+                      <code>↗ 連第 N 頁</code>（清爽底線＋極簡 <code>p.N</code> 角標）；不選字點標題列{' '}
+                      <code>連 p.N</code> 則直接插入 Zotero 風格 <code>p.N ↗</code> 註解角標。
                     </p>
                   </div>
                 </div>
                 <div className="gn-guide-item">
                   <span className="gn-guide-num">2</span>
                   <div>
-                    <strong>投影片文字 → 連回筆記</strong>
+                    <strong>投影片文字 → 寫註解或綁定已有文字</strong>
                     <p>
-                      在左側投影片選取文字 → <strong>按滑鼠右鍵選「連結到右側筆記」</strong>，立即建立雙向連結。
+                      在投影片反白文字按滑鼠右鍵：選「<strong>寫註解</strong>」插入 <code>p.N ↗</code> 角標直接開寫（不複製原文）；選「<strong>連結到筆記已有文字</strong>」再反白右側筆記完成綁定。
                     </p>
                   </div>
                 </div>
                 <div className="gn-guide-item">
                   <span className="gn-guide-num">3</span>
                   <div>
-                    <strong>框選圖表自動連結 · 隨時可取消連結</strong>
+                    <strong>框選圖表自動連結 · 隨時取消</strong>
                     <p>
-                      用 <code>摘錄</code> 截圖「放入筆記」會自動記住原頁；想取消連結時，滑鼠移到投影片藍色連結框點右上角{' '}
-                      <code>×</code>（或對連結按右鍵選「取消連結」），即可移除標記並保留筆記文字。
+                      用 <code>摘錄</code> 截圖「放入筆記」自動記住原頁；懸停藍色連結框點右上角{' '}
+                      <code>×</code> 或按右鍵選「取消連結」，即可移除標記並保留你的註解文字。
                     </p>
                   </div>
                 </div>
               </div>
 
               <div className="gn-guide-preview">
-                <div className="gn-preview-label">選字後浮動工具條預覽</div>
+                <div className="gn-preview-label">統一角標與底線預覽</div>
                 <div className="gn-mock-link-scene">
                   <div className="gn-mock-bubble">
                     <span className="gn-mock-bubble-split">
@@ -399,12 +399,12 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                   </div>
                   <div className="gn-mock-link-arrow">
                     <Sparkles size={12} />
-                    <span>連結建立後，點擊藍底膠囊立刻跳回對應頁並閃爍提示</span>
+                    <span>滑鼠懸停連結才顯示完整檔名，讓筆記保持乾淨俐落</span>
                   </div>
                   <div className="gn-mock-link-chip">
                     <BookText size={11} />
-                    <span>Value Creation</span>
-                    <span className="gn-mock-chip-badge">p.2 ↗</span>
+                    <span>p.2 ↗</span>
+                    <span className="gn-mock-chip-badge">註解角標</span>
                   </div>
                 </div>
               </div>

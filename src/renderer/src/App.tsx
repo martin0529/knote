@@ -167,10 +167,10 @@ export default function App() {
     confirmLabel: string
     onConfirm: () => void
   } | null>(null)
-  const [appVersion, setAppVersion] = useState('2.2.9')
+  const [appVersion, setAppVersion] = useState('2.3.0')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     state: 'idle',
-    currentVersion: '2.2.9'
+    currentVersion: '2.3.0'
   })
   const [createIntent, setCreateIntent] = useState<{
     kind: 'folder' | 'notebook'
@@ -1077,9 +1077,19 @@ export default function App() {
         showToast('找不到該筆記文件')
         return
       }
+      const st = useNoteStore.getState()
+      if (!openStandalone && st.tabs.length > 0) {
+        setActiveNotebook(loaded, false)
+        setStandaloneNotebookOpen(false)
+        setGlobalNoteOpen(true)
+        if (st.viewingLibrary) {
+          st.returnToWorkspace()
+        }
+        return
+      }
       setActiveNotebook(loaded, openStandalone)
     },
-    [setActiveNotebook, showToast]
+    [setActiveNotebook, setStandaloneNotebookOpen, setGlobalNoteOpen, showToast]
   )
 
   const handleUpdateNotebookMeta = useCallback(
@@ -1268,6 +1278,26 @@ export default function App() {
 
   const showStandaloneNb = standaloneNotebookOpen && Boolean(activeNotebook)
   const showWorkspace = !showStandaloneNb && isLoaded && !viewingLibrary
+
+  // Auto-collapse left spatial rail once when split workspace is active on narrow windows (< 1150px)
+  const prevNarrowRef = useRef<boolean>(typeof window !== 'undefined' ? window.innerWidth < 1150 : false)
+  const prevSplitActiveRef = useRef<boolean>(false)
+  useEffect(() => {
+    const splitActive = showWorkspace && globalNoteOpen
+    const check = () => {
+      const isNarrow = window.innerWidth < 1150
+      const crossedToNarrow = isNarrow && !prevNarrowRef.current
+      const openedSplitNarrow = isNarrow && splitActive && !prevSplitActiveRef.current
+      if (splitActive && (crossedToNarrow || openedSplitNarrow)) {
+        useNoteStore.getState().setArcRailCollapsed(true)
+      }
+      prevNarrowRef.current = isNarrow
+      prevSplitActiveRef.current = splitActive
+    }
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [showWorkspace, globalNoteOpen])
 
   type NavHistoryEntry =
     | { kind: 'library'; nav: string }

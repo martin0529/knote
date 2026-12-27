@@ -265,6 +265,7 @@ interface NoteStoreState {
   notePageSize: NotePageSize
   cheatSheetColumns: CheatSheetColumns
   notePaperTexture: NotePaperTexture
+  keepLightPaperInDark: boolean
   selectedNoteId: string | null
   editingNoteId: string | null
   highlightedPulseId: string | null
@@ -351,6 +352,7 @@ interface NoteStoreState {
   setNotePageSize: (size: NotePageSize) => void
   setCheatSheetColumns: (cols: CheatSheetColumns) => void
   setNotePaperTexture: (tex: NotePaperTexture) => void
+  setKeepLightPaperInDark: (val: boolean) => void
   selectNote: (id: string | null) => void
   setEditingNote: (id: string | null) => void
   setLinkingFromNoteId: (id: string | null) => void
@@ -675,6 +677,8 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
     ['blank', 'warm', 'dotted', 'lined'] as const,
     'blank'
   ),
+  keepLightPaperInDark:
+    readPref<'0' | '1'>('knote_light_paper_in_dark', ['0', '1'] as const, '0') === '1',
   selectedNoteId: null,
   editingNoteId: null,
   highlightedPulseId: null,
@@ -1366,6 +1370,10 @@ export const useNoteStore = create<NoteStoreState>((set, get) => ({
   setNotePaperTexture: (notePaperTexture) => {
     writePref('knote_note_texture', notePaperTexture)
     set({ notePaperTexture })
+  },
+  setKeepLightPaperInDark: (keepLightPaperInDark) => {
+    writePref('knote_light_paper_in_dark', keepLightPaperInDark ? '1' : '0')
+    set({ keepLightPaperInDark })
   },
   selectNote: (id) => set({ selectedNoteId: id }),
   setEditingNote: (id) => set({ editingNoteId: id, selectedNoteId: id ?? get().selectedNoteId }),

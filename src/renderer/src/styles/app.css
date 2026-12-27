@@ -1410,17 +1410,29 @@ body,
 
 .gn-global-link {
   display: inline;
-  background: rgba(10, 124, 255, 0.13);
-  border-bottom: 1.5px solid rgba(10, 124, 255, 0.45);
+  background: transparent;
+  border-bottom: 1.5px solid rgba(37, 99, 235, 0.52);
   border-radius: 2px;
-  padding: 0 2px;
+  padding: 0 1px;
   color: inherit;
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background 0.12s, border-color 0.12s;
 }
 
 .gn-global-link:hover {
-  background: rgba(10, 124, 255, 0.24);
+  background: rgba(37, 99, 235, 0.12);
+  border-bottom-color: var(--gn-blue);
+}
+
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .gn-global-link,
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .gn-global-link {
+  border-bottom-color: rgba(96, 165, 250, 0.72);
+}
+
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .gn-global-link:hover,
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .gn-global-link:hover {
+  background: rgba(96, 165, 250, 0.18);
+  border-bottom-color: #93c5fd;
 }
 
 .gn-global-link-pin {
@@ -8356,6 +8368,13 @@ body,
 
 .gn-nb-tabs-group > .gn-nb-tabs-scroll {
   flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  padding-right: 2px;
+}
+
+.gn-nb-tab {
+  min-width: 0;
 }
 
 .gn-nb-tab.active {
@@ -13632,4 +13651,256 @@ body,
   cursor: crosshair;
   outline: 2px dashed rgba(37, 99, 235, 0.45);
   outline-offset: 3px;
+}
+
+/* =========================================================
+   v2.3.0: Extended Canvas Margin, Split-Open Mini Buttons,
+   Inline Note Tab Rename & Dark Mode Paper Contrast
+   ========================================================= */
+.pdf-margin-strip.is-canvas-ext {
+  padding: 10px 12px;
+  background-color: #f9fafc;
+  background-image: radial-gradient(rgba(100, 116, 139, 0.28) 1.1px, transparent 1.1px);
+  background-size: 20px 20px;
+  cursor: crosshair;
+  overflow: hidden;
+  user-select: none;
+}
+
+[data-theme='dark'] .pdf-margin-strip.is-canvas-ext {
+  background-color: #161922;
+  border-left-color: rgba(255, 255, 255, 0.12);
+  background-image: radial-gradient(rgba(226, 232, 240, 0.18) 1.1px, transparent 1.1px);
+}
+
+.pdf-margin-strip.is-canvas-ext.crop-drop-active {
+  outline: 2px dashed var(--gn-blue);
+  outline-offset: -3px;
+  background-color: rgba(37, 99, 235, 0.06);
+}
+
+.pdf-margin-ext-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  font-size: 11px;
+  color: rgba(100, 116, 139, 0.72);
+  pointer-events: none;
+  letter-spacing: 0.01em;
+}
+
+[data-theme='dark'] .pdf-margin-ext-hint {
+  color: rgba(148, 163, 184, 0.65);
+}
+
+.pdf-margin-legacy-card {
+  position: relative;
+  z-index: 6;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #1e293b;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  cursor: default;
+}
+
+[data-theme='dark'] .pdf-margin-legacy-card {
+  background: rgba(30, 36, 49, 0.95);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+
+.pdf-margin-legacy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pdf-margin-legacy-btn {
+  border: 1px solid var(--gn-blue);
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdf-margin-legacy-btn:hover {
+  background: var(--gn-blue);
+  color: #ffffff;
+}
+
+.pdf-margin-legacy-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+/* Explicit Open Side-by-Side Mini Action Buttons */
+.knote-open-split-mini,
+.cmdk-split-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.knote-open-split-mini:hover,
+.cmdk-split-btn:hover {
+  background: var(--gn-blue-soft);
+  color: var(--gn-blue);
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+/* Inline Rename for Active Notebook Tabs */
+.gn-nb-tab-edit {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.gn-nb-tab.active:hover .gn-nb-tab-edit,
+.gn-doc-tab.active:hover .gn-nb-tab-edit,
+.gn-nb-tab-edit:focus-visible {
+  display: inline-flex;
+}
+
+.gn-nb-tab-edit:hover {
+  background: var(--bg-hover);
+  color: var(--gn-blue);
+}
+
+.gn-tab-rename-input {
+  width: 110px;
+  min-width: 64px;
+  height: 20px;
+  border: 1px solid var(--gn-blue);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  outline: none;
+}
+
+/* Dark Mode Auto-Lift for Hardcoded Near-Black Ink on Dark Paper */
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#111827'],
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(17, 24, 39)'],
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#1e2430'],
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#000000'],
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(0, 0, 0)'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#111827'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(17, 24, 39)'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#1e2430'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#000000'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(0, 0, 0)'] {
+  color: #eef1f6 !important;
+}
+
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#475569'],
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(71, 85, 105)'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='#475569'],
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror :not(mark) > span[style*='rgb(71, 85, 105)'] {
+  color: #cbd5e1 !important;
+}
+
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror mark,
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror mark,
+[data-theme='dark'] .global-a4-stage:not(.force-light-paper) .ProseMirror mark span,
+[data-theme='dark'] .global-a4-desk.layout-flow:not(.force-light-paper) .ProseMirror mark span {
+  color: #111827 !important;
+}
+
+/* Dark Mode "Keep Light Paper" Override (True White A4 Sheet on Dark Desk!) */
+[data-theme='dark'] .global-a4-stage.force-light-paper .a4-bg-sheet,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .a4-bg-sheet.tex-warm,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper.tex-warm {
+  background-color: #faf7f0 !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .a4-bg-sheet.tex-dotted,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper.tex-dotted {
+  background-image: radial-gradient(rgba(100, 116, 139, 0.42) 1.25px, transparent 1.25px) !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .a4-bg-sheet.tex-lined,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper.tex-lined {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 22.8px,
+    rgba(100, 116, 139, 0.3) 23.8px
+  ) !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .gn-tiptap-editor.ProseMirror,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper .gn-tiptap-editor.ProseMirror {
+  color: #1e2430 !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .a4-bg-footer {
+  color: #64748b !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .gn-global-link,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper .gn-global-link {
+  color: #1e2430 !important;
+  border-bottom-color: rgba(37, 99, 235, 0.55);
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .gn-global-link-pin,
+[data-theme='dark'] .global-a4-desk.layout-flow.force-light-paper .gn-global-link-pin,
+[data-theme='dark'] .global-a4-stage.force-light-paper .gn-page-sup {
+  color: #2563eb !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .ProseMirror table td,
+[data-theme='dark'] .global-a4-stage.force-light-paper .ProseMirror table th {
+  border-color: #cbd5e1 !important;
+  color: #1e2430 !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .ProseMirror table th {
+  background: #f1f5f9 !important;
+}
+
+[data-theme='dark'] .global-a4-stage.force-light-paper .knote-empty-link-coach {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #1e2430 !important;
 }

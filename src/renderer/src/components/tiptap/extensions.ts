@@ -185,10 +185,12 @@ export const CrossPdfLinkNode = Node.create({
       compact?: boolean
     }
     const pageNum = page || 1
-    const shortName = shortPdfLabel(pdfName)
+    const cleanPdfName = pdfName ? pdfName.replace(/\.pdf$/i, '') : ''
+    const pdfHint = cleanPdfName ? `「${cleanPdfName}」第 ${pageNum} 頁` : `投影片第 ${pageNum} 頁`
     const attrs: Record<string, string> = {
       class: compact ? 'gn-global-link gn-global-link-pin' : 'gn-global-link',
-      'data-page': String(pageNum)
+      'data-page': String(pageNum),
+      title: `${pdfHint} — 點擊跳回原頁（右鍵可取消連結）`
     }
     if (linkId) attrs['data-global-link-id'] = linkId
     if (pdfPath) attrs['data-pdf-path'] = pdfPath
@@ -197,16 +199,15 @@ export const CrossPdfLinkNode = Node.create({
 
     if (compact) {
       attrs['data-compact'] = '1'
-      attrs['title'] = `點擊跳回投影片第 ${pageNum} 頁（右鍵可取消連結）`
       return ['span', attrs, `p.${pageNum} ↗`]
     }
 
-    const computedBadge = badge || (shortName ? `${shortName} · p.${pageNum}` : `p.${pageNum}`)
+    const cleanBadge = `p.${pageNum}`
     return [
       'span',
       attrs,
       label || `第 ${pageNum} 頁`,
-      ['sup', { class: 'gn-page-sup' }, computedBadge]
+      ['sup', { class: 'gn-page-sup' }, cleanBadge]
     ]
   }
 })

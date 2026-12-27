@@ -263,7 +263,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   onClick={toggleMargin}
                 >
                   <PanelRight size={13} />
-                  <span>每頁右側留白 ({formatShortcutBinding(shortcuts.toggleMargin, platform)})</span>
+                  <span>右側延伸畫布（手繪／便利貼） ({formatShortcutBinding(shortcuts.toggleMargin, platform)})</span>
                   <span className="gn-view-pill">{marginEnabled ? '開' : '關'}</span>
                 </button>
                 <button

@@ -590,7 +590,6 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       if (state.pendingLinkTarget) {
         const target = state.pendingLinkTarget
         const linkId = `xlink_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-        const shortName = shortPdfLabel(state.fileName)
         ed.chain()
           .focus()
           .deleteRange({ from: selection.from, to: selection.to })
@@ -604,7 +603,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                 pdfName: state.fileName || '',
                 docHash: state.docHash || '',
                 label: selectedText,
-                badge: shortName ? `${shortName} · p.${target.page}` : `p.${target.page}`
+                badge: `p.${target.page}`,
+                compact: false
               }
             },
             { type: 'text', text: ' ' }
@@ -643,8 +643,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
         return
       }
 
-      if (state.mode === 'link') {
+      if (state.mode === 'link' || state.pendingWordAnchor) {
         setSelBubble(null)
+        setShowBubbleNotes(false)
         return
       }
 
@@ -835,6 +836,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
     if (!selectedText) return false
 
     const anchorId = makeAnchorId()
+    setSelBubble(null)
+    setShowBubbleNotes(false)
     editor.chain().focus().setMark('pendingAnchor', { anchorId }).run()
     useNoteStore.getState().setPendingWordAnchor({
       scope: 'global',
@@ -1037,10 +1040,31 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
               !empty && !explicitSelWrap
                 ? editor.state.doc.textBetween(from, to, ' ').trim()
                 : ''
-            const chain = editor.chain().focus()
-            if (selText && !empty) {
-              chain.deleteRange({ from, to })
+            if (!selText) {
+              editor
+                .chain()
+                .focus()
+                .insertContent([
+                  {
+                    type: 'crossPdfLink',
+                    attrs: {
+                      linkId,
+                      page: p,
+                      pdfPath,
+                      pdfName,
+                      docHash,
+                      label: '',
+                      badge: `p.${p} ↗`,
+                      compact: true
+                    }
+                  },
+                  { type: 'text', text: ' ' }
+                ])
+                .run()
+              break
             }
+            const chain = editor.chain().focus()
+            chain.deleteRange({ from, to })
             chain
               .insertContent([
                 {
@@ -1051,8 +1075,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                     pdfPath,
                     pdfName,
                     docHash,
-                    label: selText || label,
-                    badge: selText ? `p.${p} ↗` : '↗'
+                    label: selText,
+                    badge: `p.${p}`,
+                    compact: false
                   }
                 },
                 { type: 'text', text: ' ' }
@@ -1121,7 +1146,6 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
       })
       if (matchFrom === -1 || matchTo <= matchFrom) return
 
-      const shortName = shortPdfLabel(detail.pdfName)
       editor
         .chain()
         .deleteRange({ from: matchFrom, to: matchTo })
@@ -1135,7 +1159,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
               pdfName: detail.pdfName || '',
               docHash: detail.docHash || '',
               label: matchText.trim() || `第 ${detail.page} 頁`,
-              badge: shortName ? `${shortName} · p.${detail.page}` : `p.${detail.page}`
+              badge: `p.${detail.page}`,
+              compact: false
             }
           },
           { type: 'text', text: ' ' }
@@ -1192,6 +1217,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
     }
 
     const onStartBoxLinkFromNote = () => {
+      setSelBubble(null)
+      setShowBubbleNotes(false)
       if (!editor.state.selection.empty && startPendingLinkFromSelection()) {
         window.dispatchEvent(
           new CustomEvent('knote:notify', {
@@ -1479,7 +1506,7 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
               pdfName: st.fileName,
               docHash: st.docHash ?? undefined,
               page: st.currentPage,
-              sourceText: `${shortPdfLabel(st.fileName)} · p.${st.currentPage}`
+              sourceText: ''
             })
             editor
               .chain()
@@ -1493,8 +1520,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                     pdfPath: st.filePath,
                     pdfName: st.fileName,
                     docHash: st.docHash || '',
-                    label: `${shortPdfLabel(st.fileName)} · p.${st.currentPage}`,
-                    badge: '↗'
+                    label: '',
+                    badge: `p.${st.currentPage} ↗`,
+                    compact: true
                   }
                 },
                 { type: 'text', text: ' ' }
@@ -1705,7 +1733,8 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             pdfName: st.fileName,
             docHash: st.docHash ?? '',
             label: selText,
-            badge: `p.${targetPage} ↗`
+            badge: `p.${targetPage}`,
+            compact: false
           }
         },
         { type: 'text', text: ' ' }
@@ -1803,23 +1832,23 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
             <div className="knote-coach-row">
               <span className="knote-coach-num">1</span>
               <span>
-                <strong>筆記連投影片：</strong>打字後反白文字 → 點跳出的{' '}
-                <code>↗ 連第 {currentPage} 頁</code>（點 <code>▾</code> 可精準框選投影片區域）
+                <strong>筆記連投影片：</strong>反白筆記文字 → 點跳出的{' '}
+                <code>↗ 連第 {currentPage} 頁</code>（底線＋極簡 <code>p.{currentPage}</code> 角標）；不選字點標題列「<code>連 p.{currentPage}</code>」直接插入 <code>p.{currentPage} ↗</code> 註解角標
               </span>
             </div>
             <div className="knote-coach-row">
               <span className="knote-coach-num">2</span>
               <span>
-                <strong>投影片連筆記：</strong>在左側投影片反白文字按右鍵 → 選「
-                <strong>寫註解</strong>」直接插入角標開寫，或選「
-                <strong>連結到筆記已有文字</strong>」再反白右側筆記文字完成綁定
+                <strong>投影片連筆記：</strong>反白投影片文字按右鍵 → 選「
+                <strong>寫註解</strong>」插入 <code>p.{currentPage} ↗</code> 角標直接開寫（不複製原文），或選「
+                <strong>連結到筆記已有文字</strong>」再反白右側筆記完成綁定
               </span>
             </div>
             <div className="knote-coach-row">
               <span className="knote-coach-num">3</span>
               <span>
                 <strong>摘錄圖表與取消連結：</strong>底部「摘錄」截圖自動帶回原頁；懸停連結框點{' '}
-                <code>×</code> 或按右鍵即可取消連結
+                <code>×</code> 或按右鍵即可取消連結並保留筆記文字
               </span>
             </div>
           </div>
@@ -1832,14 +1861,13 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                 const st = useNoteStore.getState()
                 if (!st.filePath || !st.fileName || !editor) return
                 const targetPage = st.currentPage || 1
-                const shortName = shortPdfLabel(st.fileName)
                 const linkId = st.addCrossPdfLink({
                   targetType: 'pdf',
                   pdfPath: st.filePath,
                   pdfName: st.fileName,
                   docHash: st.docHash ?? undefined,
                   page: targetPage,
-                  sourceText: `${shortName} · p.${targetPage}`
+                  sourceText: ''
                 })
                 editor
                   .chain()
@@ -1853,8 +1881,9 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                         pdfPath: st.filePath,
                         pdfName: st.fileName,
                         docHash: st.docHash || '',
-                        label: `${shortName} · p.${targetPage}`,
-                        badge: '↗'
+                        label: '',
+                        badge: `p.${targetPage} ↗`,
+                        compact: true
                       }
                     },
                     { type: 'text', text: ' ' }
@@ -1862,13 +1891,13 @@ export const A4NotebookEditor: React.FC<A4NotebookEditorProps> = ({
                   .run()
                 window.dispatchEvent(
                   new CustomEvent('knote:notify', {
-                    detail: `已插入第 ${targetPage} 頁雙向書籤，點擊藍底標籤可隨時跳回原頁！`
+                    detail: `已插入第 ${targetPage} 頁註解角標，請直接輸入你的註解！`
                   })
                 )
               }}
             >
               <ArrowUpRight size={13} />
-              <span>插入第 {currentPage} 頁書籤試試</span>
+              <span>插入 p.{currentPage} ↗ 註解角標</span>
             </button>
             <button
               type="button"

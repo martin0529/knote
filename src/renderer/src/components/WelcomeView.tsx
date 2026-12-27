@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   List as ListIcon,
   Minus,
+  PanelRight,
   Pencil,
   Plus,
   Search,
@@ -111,6 +112,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   batchExporting = false
 }) => {
   const { libraryNav, setLibraryNav, libraryViewMode, setLibraryViewMode, shortcuts } = useNoteStore()
+  const hasOpenPdfTabs = useNoteStore((s) => s.tabs.length > 0)
   const viewMode = libraryViewMode
   const setViewMode = setLibraryViewMode
   const [typeFilter, setTypeFilter] = useState<'all' | 'pdf' | 'notebook'>('all')
@@ -960,7 +962,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                 <span className="knote-home-step-num">3</span>
                 <div>
                   <strong>一鍵雙向連結</strong>
-                  <p>筆記反白點「連第 N 頁」、投影片右鍵「連筆記」或框選圖表摘錄</p>
+                  <p>反白筆記點「連第 N 頁」、投影片右鍵「寫註解」插入 <code>p.N ↗</code> 角標，或摘錄圖表自動回連原頁</p>
                 </div>
               </div>
             </div>
@@ -1183,6 +1185,20 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                                   </option>
                                 ))}
                               </select>
+                            )}
+                            {hasOpenPdfTabs && (
+                              <button
+                                type="button"
+                                className="bento-icon-act"
+                                title="與目前 PDF 並排開啟"
+                                aria-label="與目前 PDF 並排開啟"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onOpenNotebook(nb.id, false)
+                                }}
+                              >
+                                <PanelRight size={12.5} />
+                              </button>
                             )}
                             <button
                               className="bento-icon-act"
@@ -1432,6 +1448,20 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                           </div>
                           {!selectionMode && (
                             <div className={`bento-card-actions ${nb.starred ? 'has-starred' : ''}`}>
+                              {hasOpenPdfTabs && (
+                                <button
+                                  type="button"
+                                  className="bento-icon-act"
+                                  title="與目前 PDF 並排開啟"
+                                  aria-label="與目前 PDF 並排開啟"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onOpenNotebook(nb.id, false)
+                                  }}
+                                >
+                                  <PanelRight size={12} />
+                                </button>
+                              )}
                               <button
                                 className="bento-icon-act"
                                 title="匯出 Word (.docx)"

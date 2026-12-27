@@ -26,6 +26,7 @@ import {
   Minimize2,
   Minus,
   Moon,
+  Pencil,
   Plus,
   RemoveFormatting,
   Sigma,
@@ -55,6 +56,7 @@ import { A4NotebookEditor } from './A4NotebookEditor'
 import { FloatingImageCard } from './FloatingImageCard'
 import { WindowControls } from './WindowControls'
 import { type NoteTemplateKind } from '../utils/noteTemplates'
+import { runThemeTransition } from '../utils/themeTransition'
 import { LayoutGrid } from 'lucide-react'
 
 interface GlobalNotePanelProps {
@@ -179,6 +181,8 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     notePageSize,
     cheatSheetColumns,
     notePaperTexture,
+    keepLightPaperInDark,
+    arcRailCollapsed,
     studyMode,
     theme,
     activeDocTextColor,
@@ -196,6 +200,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     setNotePageSize,
     setCheatSheetColumns,
     setNotePaperTexture,
+    setKeepLightPaperInDark,
     setActiveEditorTarget,
     setGlobalNoteOpen,
     setStandaloneNotebookOpen,
@@ -221,6 +226,8 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       notePageSize: s.notePageSize,
       cheatSheetColumns: s.cheatSheetColumns,
       notePaperTexture: s.notePaperTexture,
+      keepLightPaperInDark: s.keepLightPaperInDark,
+      arcRailCollapsed: s.arcRailCollapsed,
       studyMode: s.studyMode,
       theme: s.theme,
       activeDocTextColor: s.activeDocTextColor,
@@ -238,6 +245,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       setNotePageSize: s.setNotePageSize,
       setCheatSheetColumns: s.setCheatSheetColumns,
       setNotePaperTexture: s.setNotePaperTexture,
+      setKeepLightPaperInDark: s.setKeepLightPaperInDark,
       setActiveEditorTarget: s.setActiveEditorTarget,
       setGlobalNoteOpen: s.setGlobalNoteOpen,
       setStandaloneNotebookOpen: s.setStandaloneNotebookOpen,
@@ -259,6 +267,32 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     }
     return 520
   })
+  const [viewportW, setViewportW] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  )
+  useEffect(() => {
+    const onResize = () => setViewportW(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const railW = arcRailCollapsed ? 52 : 224
+  const maxAllowedPanelW = Math.max(320, Math.min(920, Math.round((viewportW - railW) * 0.5)))
+  const effectivePanelWidth = Math.min(panelWidth, maxAllowedPanelW)
+  const forceLightPaper = theme === 'dark' && keepLightPaperInDark
+
+  const [editingNbTabId, setEditingNbTabId] = useState<string | null>(null)
+  const [editingNbTabVal, setEditingNbTabVal] = useState('')
+  const startNbTabRename = (nbId: string, currentTitle: string) => {
+    if (nbId !== activeNotebookId) switchNotebookTab(nbId)
+    setEditingNbTabId(nbId)
+    setEditingNbTabVal(currentTitle)
+  }
+  const commitNbTabRename = (original: string) => {
+    const clean = editingNbTabVal.trim()
+    setEditingNbTabId(null)
+    if (clean && clean !== original) updateNotebookTitle(clean)
+  }
+
   const [exportingWord, setExportingWord] = useState(false)
   const [draggingNbTabId, setDraggingNbTabId] = useState<string | null>(null)
   const [dropNbTabTarget, setDropNbTabTarget] = useState<{ id: string; pos: 'before' | 'after' } | null>(null)
@@ -267,7 +301,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
   const [linkNoteAnchor, setLinkNoteAnchor] = useState<{ top: number; left: number } | null>(null)
   const [showQuickLinkMenu, setShowQuickLinkMenu] = useState(false)
   const [quickLinkAnchor, setQuickLinkAnchor] = useState<{ top: number; left: number } | null>(null)
-  const [showInsertPopover, setShowInsertPopover] = useState(false)
   const [showLayoutPopover, setShowLayoutPopover] = useState(false)
   const [layoutAnchor, setLayoutAnchor] = useState<{ top: number; left: number } | null>(null)
   const [showPickerPopover, setShowPickerPopover] = useState(false)
@@ -337,7 +370,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
   useEffect(() => {
     const anyOpen =
       showLayoutPopover ||
-      showInsertPopover ||
       showPickerPopover ||
       showLinkNotePopover ||
       showQuickLinkMenu ||
@@ -350,7 +382,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       const target = e.target as HTMLElement | null
       if (target && (target.closest('.popover-wrap') || target.closest('.gn-fixed-popover'))) return
       setShowLayoutPopover(false)
-      setShowInsertPopover(false)
       setShowPickerPopover(false)
       setShowLinkNotePopover(false)
       setShowQuickLinkMenu(false)
@@ -362,7 +393,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowLayoutPopover(false)
-        setShowInsertPopover(false)
         setShowPickerPopover(false)
         setShowLinkNotePopover(false)
         setShowQuickLinkMenu(false)
@@ -380,7 +410,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     }
   }, [
     showLayoutPopover,
-    showInsertPopover,
     showPickerPopover,
     showLinkNotePopover,
     showQuickLinkMenu,
@@ -728,13 +757,23 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
   const insertCurrentPdfBookmark = (e: React.MouseEvent) => {
     e.preventDefault()
     if (!filePath || !fileName) return
+    const selObj = window.getSelection()
+    const editorDom = stageRef.current?.querySelector('.ProseMirror')
+    const selInsideEditor = Boolean(
+      selObj &&
+        !selObj.isCollapsed &&
+        editorDom &&
+        selObj.anchorNode &&
+        editorDom.contains(selObj.anchorNode)
+    )
+    const selText = selInsideEditor ? (selObj?.toString().trim() ?? '') : ''
     const linkId = addCrossPdfLink({
       targetType: 'pdf',
       pdfPath: filePath,
       pdfName: fileName,
       docHash: docHash ?? undefined,
       page: currentPage,
-      sourceText: `${shortPdfTitle(fileName)} · p.${currentPage}`
+      sourceText: selText
     })
     dispatchDocFormat(
       'insertPageBookmark',
@@ -744,10 +783,14 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
         pdfPath: filePath,
         pdfName: fileName,
         docHash: docHash ?? undefined,
-        label: `${shortPdfTitle(fileName)} · p.${currentPage}`
+        compact: !selText
       })
     )
-    onNotify?.(`已建立目前頁面雙向連結 (p.${currentPage})`)
+    onNotify?.(
+      selText
+        ? `已將「${selText.slice(0, 14)}${selText.length > 14 ? '…' : ''}」雙向連結至第 ${currentPage} 頁`
+        : `已插入第 ${currentPage} 頁註解角標，請直接輸入你的註解`
+    )
   }
 
   const insertLinkToOtherNotebook = (targetId: string, targetTitle: string) => {
@@ -837,7 +880,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
 
   const closeAllNotePopovers = () => {
     setShowPickerPopover(false)
-    setShowInsertPopover(false)
     setShowLayoutPopover(false)
     setShowMathPopover(false)
     setShowLinkNotePopover(false)
@@ -1396,6 +1438,19 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
           >
             <RemoveFormatting size={12.5} />
           </button>
+
+          {!isStandalone && (
+            <button
+              type="button"
+              className="gn-word-btn gn-word-icon"
+              title="插入分頁符號 (Ctrl+Enter)"
+              aria-label="插入分頁符號"
+              onMouseDown={keepFocus}
+              onClick={() => dispatchDocFormat('insertPageBreak')}
+            >
+              <FilePlus2 size={12.5} />
+            </button>
+          )}
         </div>
 
         {isStandalone && (
@@ -1588,6 +1643,26 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
         ))}
       </div>
 
+      <div className="gn-note-link-title" style={{ marginTop: 8 }}>
+        深色模式紙張
+      </div>
+      <div className="knote-opt-seg">
+        <button
+          type="button"
+          className={!keepLightPaperInDark ? 'active' : ''}
+          onClick={() => setKeepLightPaperInDark(false)}
+        >
+          護眼深色
+        </button>
+        <button
+          type="button"
+          className={keepLightPaperInDark ? 'active' : ''}
+          onClick={() => setKeepLightPaperInDark(true)}
+        >
+          保持白紙
+        </button>
+      </div>
+
       <div className="gn-insert-divider" />
       <div className="gn-insert-zoom-row">
         <span>A4 實體顯示比例</span>
@@ -1751,7 +1826,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
     <aside
       ref={panelRef}
       className={standalone ? 'standalone-notebook-shell' : 'global-note-panel'}
-      style={standalone ? undefined : { width: `${panelWidth}px` }}
+      style={standalone ? undefined : { width: `${effectivePanelWidth}px` }}
     >
       {!standalone && (
         <div
@@ -1783,13 +1858,61 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                   return (
                     <div
                       key={nb.id}
-                      {...makeNbTabDragProps(nb.id)}
+                      {...(editingNbTabId === nb.id ? {} : makeNbTabDragProps(nb.id))}
                       className={`gn-doc-tab ${isActive ? 'active' : ''} ${draggingNbTabId === nb.id ? 'is-dragging' : ''} ${dropCls}`}
-                      title={`${nb.title}（可左右拖曳排序）`}
-                      onClick={() => switchNotebookTab(nb.id)}
+                      title={`${nb.title}（${isActive ? '雙擊重新命名 · ' : ''}可左右拖曳排序）`}
+                      onClick={() => {
+                        if (editingNbTabId !== nb.id) switchNotebookTab(nb.id)
+                      }}
                     >
                       <BookText size={12} style={{ color: 'var(--gn-blue)', flexShrink: 0 }} />
-                      <span className="gn-doc-tab-text">{nb.title}</span>
+                      {editingNbTabId === nb.id ? (
+                        <input
+                          type="text"
+                          className="gn-tab-rename-input"
+                          autoFocus
+                          value={editingNbTabVal}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setEditingNbTabVal(e.target.value)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onBlur={() => commitNbTabRename(nb.title)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              commitNbTabRename(nb.title)
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault()
+                              setEditingNbTabId(null)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <span
+                            className="gn-doc-tab-text"
+                            onDoubleClick={(e) => {
+                              e.stopPropagation()
+                              startNbTabRename(nb.id, nb.title)
+                            }}
+                          >
+                            {nb.title}
+                          </span>
+                          {isActive && (
+                            <button
+                              type="button"
+                              className="gn-nb-tab-edit"
+                              title="重新命名此筆記"
+                              aria-label="重新命名此筆記"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                startNbTabRename(nb.id, nb.title)
+                              }}
+                            >
+                              <Pencil size={10.5} />
+                            </button>
+                          )}
+                        </>
+                      )}
                       <button
                         className="gn-tab-close"
                         title="關閉此筆記分頁"
@@ -1825,15 +1948,6 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
             </div>
 
             <div className="gn-bar-group">
-              {activeNotebook && (
-                <input
-                  className="gn-nb-title-input"
-                  value={activeNotebook.title}
-                  title="點擊可重新命名此筆記文件"
-                  onChange={(e) => updateNotebookTitle(e.target.value)}
-                />
-              )}
-
               {tabs.length > 0 ? (
                 <button
                   className="gn-navy-btn"
@@ -1871,7 +1985,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
               <button
                 className="gn-navy-btn"
                 title={theme === 'light' ? '切換深色模式' : '切換淺色模式'}
-                onClick={toggleTheme}
+                onClick={(e) => runThemeTransition(toggleTheme, e)}
               >
                 {theme === 'light' ? (
                   <Moon size={14} strokeWidth={1.75} />
@@ -1916,10 +2030,12 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                   return (
                     <div
                       key={nb.id}
-                      {...makeNbTabDragProps(nb.id)}
+                      {...(editingNbTabId === nb.id ? {} : makeNbTabDragProps(nb.id))}
                       className={`gn-nb-tab ${isActive ? 'active' : ''} ${draggingNbTabId === nb.id ? 'is-dragging' : ''} ${dropCls}`}
-                      title={`${fPath ? `${fPath} / ${nb.title}` : nb.title}（可左右拖曳排序）`}
-                      onClick={() => switchNotebookTab(nb.id)}
+                      title={`${fPath ? `${fPath} / ${nb.title}` : nb.title}（${isActive ? '雙擊重新命名 · ' : ''}可左右拖曳排序）`}
+                      onClick={() => {
+                        if (editingNbTabId !== nb.id) switchNotebookTab(nb.id)
+                      }}
                     >
                       <BookText
                         size={12}
@@ -1928,7 +2044,53 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                           flexShrink: 0
                         }}
                       />
-                      <span className="gn-nb-tab-name">{nb.title}</span>
+                      {editingNbTabId === nb.id ? (
+                        <input
+                          type="text"
+                          className="gn-tab-rename-input"
+                          autoFocus
+                          value={editingNbTabVal}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setEditingNbTabVal(e.target.value)}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onBlur={() => commitNbTabRename(nb.title)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              commitNbTabRename(nb.title)
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault()
+                              setEditingNbTabId(null)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <span
+                            className="gn-nb-tab-name"
+                            onDoubleClick={(e) => {
+                              e.stopPropagation()
+                              startNbTabRename(nb.id, nb.title)
+                            }}
+                          >
+                            {nb.title}
+                          </span>
+                          {isActive && (
+                            <button
+                              type="button"
+                              className="gn-nb-tab-edit"
+                              title="重新命名此筆記"
+                              aria-label="重新命名此筆記"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                startNbTabRename(nb.id, nb.title)
+                              }}
+                            >
+                              <Pencil size={10} />
+                            </button>
+                          )}
+                        </>
+                      )}
                       <button
                         className="gn-nb-tab-x"
                         title="關閉此分頁"
@@ -1999,12 +2161,12 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                   )}
                 </div>
 
-                {filePath && fileName && (
+                {filePath && fileName ? (
                   <div className="popover-wrap knote-quick-link-split">
                     <button
                       type="button"
                       className="gn-word-btn knote-quick-link-btn knote-ql-main"
-                      title={`一鍵連結至目前投影片第 ${currentPage} 頁（已選字會直接轉成連結，未選字則插入頁碼書籤）`}
+                      title={`反白文字後點選可加底線連至第 ${currentPage} 頁；未選字則插入 p.${currentPage} ↗ 註解角標`}
                       onMouseDown={keepFocus}
                       onClick={insertCurrentPdfBookmark}
                     >
@@ -2015,7 +2177,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                       type="button"
                       className={`gn-word-btn knote-quick-link-btn knote-ql-more ${showQuickLinkMenu ? 'active' : ''}`}
                       aria-label="更多連結方式與教學"
-                      title="精準框選投影片區域或查看雙向連結教學"
+                      title="精準框選投影片、連結其他筆記、速查表模板或教學"
                       onMouseDown={keepFocus}
                       onClick={(e) => toggleQuickLinkMenu(e.currentTarget)}
                     >
@@ -2049,9 +2211,46 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                           }}
                         >
                           <ArrowUpRight size={13} style={{ color: 'var(--gn-blue)' }} />
-                          <span>插入目前第 {currentPage} 頁書籤</span>
+                          <span>插入 p.{currentPage} ↗ 註解角標</span>
                         </button>
+
                         <div className="gn-insert-divider" />
+                        <div className="gn-note-link-title">連結至其他筆記文件</div>
+                        {otherNotebooks.length === 0 ? (
+                          <div className="gn-note-link-empty">按左側 + 新建第二份筆記即可互連</div>
+                        ) : (
+                          otherNotebooks.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              className="gn-note-link-opt"
+                              onMouseDown={keepFocus}
+                              onClick={() => {
+                                setShowQuickLinkMenu(false)
+                                insertLinkToOtherNotebook(n.id, n.title)
+                              }}
+                            >
+                              <BookText size={13} style={{ color: '#7c3aed' }} />
+                              <span>{n.title}</span>
+                            </button>
+                          ))
+                        )}
+
+                        <div className="gn-insert-divider" />
+                        <button
+                          type="button"
+                          className="gn-note-link-opt"
+                          onMouseDown={keepFocus}
+                          onClick={() => {
+                            setShowQuickLinkMenu(false)
+                            setNotePageSize('cheatsheet')
+                            setNoteLayoutMode('paged')
+                            dispatchDocFormat('insertTemplate', 'cheatsheet')
+                          }}
+                        >
+                          <LayoutGrid size={13} style={{ color: 'var(--gn-blue)' }} />
+                          <span>插入速查表模板並切換速查表排版</span>
+                        </button>
                         <button
                           type="button"
                           className="gn-note-link-opt"
@@ -2069,116 +2268,41 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
                       </div>
                     )}
                   </div>
-                )}
-
-                <div className="popover-wrap">
-                  <button
-                    className={`gn-word-btn ${showInsertPopover ? 'active' : ''}`}
-                    title="插入表格、待辦、速查表、分頁或連結其他筆記"
-                    onMouseDown={keepFocus}
-                    onClick={() => {
-                      setShowPickerPopover(false)
-                      setShowLayoutPopover(false)
-                      setShowInsertPopover((v) => !v)
-                    }}
-                  >
-                    <Plus size={12.5} />
-                    <span>插入</span>
-                  </button>
-
-                  {showInsertPopover && (
-                    <div className="gn-nb-insert-popover">
-                      <div className="gn-note-link-title">插入內容與排版</div>
-
+                ) : (
+                  otherNotebooks.length > 0 && (
+                    <div className="popover-wrap">
                       <button
-                        className="gn-note-link-opt"
+                        type="button"
+                        className={`gn-word-btn ${showLinkNotePopover ? 'active' : ''}`}
                         onMouseDown={keepFocus}
-                        onClick={() => {
-                          setShowInsertPopover(false)
-                          dispatchDocFormat('insertTable')
-                        }}
+                        onClick={(e) => toggleLinkNotePopover(e.currentTarget)}
                       >
-                        <TableIcon size={13} style={{ color: 'var(--text-secondary)' }} />
-                        <span>插入比較表格 (3×3)</span>
+                        <Link2 size={12.5} />
+                        <span>連筆記</span>
                       </button>
-
-                      <button
-                        className="gn-note-link-opt"
-                        onMouseDown={keepFocus}
-                        onClick={() => {
-                          setShowInsertPopover(false)
-                          dispatchDocFormat('toggleTaskList')
-                        }}
-                      >
-                        <CheckSquare size={13} style={{ color: '#16a34a' }} />
-                        <span>插入複習待辦清單</span>
-                      </button>
-
-                      <button
-                        className="gn-note-link-opt"
-                        onMouseDown={keepFocus}
-                        onClick={() => {
-                          setShowInsertPopover(false)
-                          setNotePageSize('cheatsheet')
-                          setNoteLayoutMode('paged')
-                          dispatchDocFormat('insertTemplate', 'cheatsheet')
-                        }}
-                      >
-                        <LayoutGrid size={13} style={{ color: 'var(--gn-blue)' }} />
-                        <span>插入速查表模板並切換速查表排版</span>
-                      </button>
-
-                      <button
-                        className="gn-note-link-opt"
-                        onMouseDown={keepFocus}
-                        onClick={() => {
-                          setShowInsertPopover(false)
-                          dispatchDocFormat('insertPageBreak')
-                        }}
-                      >
-                        <FilePlus2 size={13} style={{ color: 'var(--text-secondary)' }} />
-                        <span>插入分頁符號（Ctrl+Enter）</span>
-                      </button>
-
-                      <div className="gn-insert-divider" />
-                      <div className="gn-note-link-title">連結至其他筆記文件</div>
-                      {otherNotebooks.length === 0 ? (
-                        <div className="gn-note-link-empty">按左側 + 新建第二份筆記即可互連</div>
-                      ) : (
-                        otherNotebooks.map((n) => (
-                          <button
-                            key={n.id}
-                            className="gn-note-link-opt"
-                            onMouseDown={keepFocus}
-                            onClick={() => {
-                              setShowInsertPopover(false)
-                              insertLinkToOtherNotebook(n.id, n.title)
-                            }}
-                          >
-                            <BookText size={13} style={{ color: '#7c3aed' }} />
-                            <span>{n.title}</span>
-                          </button>
-                        ))
-                      )}
-
-                      <div className="gn-insert-divider" />
-                      <div className="gn-insert-zoom-row">
-                        <span>A4 實體顯示比例</span>
-                        <div className="global-zoom-pill">
-                          <button onClick={() => setGlobalScale(globalScale - 0.1)}>
-                            <Minus size={11} />
-                          </button>
-                          <button onClick={() => setGlobalScale(1.0)}>
-                            {Math.round(paperScale * 100)}%
-                          </button>
-                          <button onClick={() => setGlobalScale(globalScale + 0.1)}>
-                            <Plus size={11} />
-                          </button>
+                      {showLinkNotePopover && linkNoteAnchor && (
+                        <div
+                          className="gn-note-link-popover gn-fixed-popover"
+                          style={{ top: `${linkNoteAnchor.top}px`, left: `${linkNoteAnchor.left}px` }}
+                        >
+                          <div className="gn-note-link-title">連結到其他筆記文件</div>
+                          {otherNotebooks.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              className="gn-note-link-opt"
+                              onMouseDown={keepFocus}
+                              onClick={() => insertLinkToOtherNotebook(n.id, n.title)}
+                            >
+                              <BookText size={13} />
+                              <span>{n.title}</span>
+                            </button>
+                          ))}
                         </div>
-                      </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  )
+                )}
 
                 <button
                   className="gn-word-btn gn-word-primary"
@@ -2221,7 +2345,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
       {/* Main Word-Style Multi-Page OR Flow Note Desk */}
       <div
         ref={deskRef}
-        className={`global-a4-desk layout-${noteLayoutMode} tex-${notePaperTexture} ${isCheatSheet ? `is-cheatsheet cols-${cheatSheetColumns}` : ''}`}
+        className={`global-a4-desk layout-${noteLayoutMode} tex-${notePaperTexture} ${isCheatSheet ? `is-cheatsheet cols-${cheatSheetColumns}` : ''} ${forceLightPaper ? 'force-light-paper' : ''}`}
         style={{ ['--paper-pad-y' as string]: `${a4Metrics ? a4Metrics.padY : 26}px` }}
       >
         {activeNotebook ? (
@@ -2239,7 +2363,7 @@ export const GlobalNotePanel: React.FC<GlobalNotePanelProps> = ({
           >
             <div
               ref={stageRef}
-              className={`global-a4-stage layout-${noteLayoutMode} tex-${notePaperTexture} ${isCheatSheet ? `is-cheatsheet cols-${cheatSheetColumns}` : ''}`}
+              className={`global-a4-stage layout-${noteLayoutMode} tex-${notePaperTexture} ${isCheatSheet ? `is-cheatsheet cols-${cheatSheetColumns}` : ''} ${forceLightPaper ? 'force-light-paper' : ''}`}
               style={{
                 width: `${logicalWidth}px`,
                 minHeight: `${totalStackHeight}px`,

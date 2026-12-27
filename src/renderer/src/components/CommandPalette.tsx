@@ -29,6 +29,11 @@ interface CommandItem {
   hint?: string
   shortcut?: string
   icon: React.ReactNode
+  secondaryAction?: {
+    title: string
+    icon: React.ReactNode
+    run: () => void
+  }
   run: () => void
 }
 
@@ -253,6 +258,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: nb.title,
         hint: `${nb.linkCount} 連結`,
         icon: <BookText size={14} style={{ color: 'var(--gn-blue)' }} />,
+        secondaryAction:
+          tabs.length > 0
+            ? {
+                title: `在右側並排開啟「${nb.title}」`,
+                icon: <PanelRight size={12.5} />,
+                run: () => {
+                  close()
+                  onOpenNotebook(nb.id, false)
+                }
+              }
+            : undefined,
         run: () => {
           close()
           onOpenNotebook(nb.id, true)
@@ -308,7 +324,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return allItems.slice(0, 14)
+    if (!q) return allItems.slice(0, 24)
     return allItems.filter(
       (it) =>
         it.label.toLowerCase().includes(q) ||
@@ -377,16 +393,38 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <React.Fragment key={item.id}>
                   {showHeader && <div className="arc-cmdk-group">{item.group}</div>}
-                  <button
+                  <div
+                    role="button"
+                    tabIndex={0}
                     className={`arc-cmdk-row ${idx === selectedIdx ? 'selected' : ''}`}
                     onMouseEnter={() => setSelectedIdx(idx)}
                     onClick={item.run}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        item.run()
+                      }
+                    }}
                   >
                     <span className="arc-cmdk-row-ico">{item.icon}</span>
                     <span className="arc-cmdk-row-label">{item.label}</span>
                     {item.hint && <span className="arc-cmdk-row-hint">{item.hint}</span>}
+                    {item.secondaryAction && (
+                      <button
+                        type="button"
+                        className="cmdk-split-btn"
+                        title={item.secondaryAction.title}
+                        aria-label={item.secondaryAction.title}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          item.secondaryAction?.run()
+                        }}
+                      >
+                        {item.secondaryAction.icon}
+                      </button>
+                    )}
                     {item.shortcut && <kbd className="arc-cmdk-kbd">{item.shortcut}</kbd>}
-                  </button>
+                  </div>
                 </React.Fragment>
               )
             })

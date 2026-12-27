@@ -17,7 +17,6 @@ import { NoteCard } from './NoteCard'
 import { FloatingImageCard } from './FloatingImageCard'
 import {
   CROP_MIME_TYPE,
-  MarginDocEditor,
   type CropDragPayload,
   type DocFormatEventDetail
 } from './MarginDocEditor'
@@ -35,6 +34,25 @@ interface PdfPageViewProps {
 }
 
 const MARGIN_EXTRA_RATIO = 0.45
+
+function htmlToPlainMarginText(raw: string): string {
+  if (!raw) return ''
+  return raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(div|p|li|h1|h2|h3|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim()
+}
+
+function isDrawingInMargin(d: DrawingItem): boolean {
+  if (d.rect) return d.rect.xRatio >= 0.99 || d.rect.xRatio + d.rect.widthRatio > 1.01
+  if (d.points && d.points.length > 0) return d.points.some((pt) => pt.xRatio >= 1.01)
+  return false
+}
 
 function unwrapGlobalLinkInHtml(html: string, linkId: string): string {
   if (!html || !linkId) return html
@@ -406,6 +424,9 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
   const pageSearchMatches = searchMatches.filter((m) => m.page === pageNumber)
   const activeSearchMatchId = searchMatches[activeSearchIndex]?.id ?? null
   const marginDocContent = pageDocs[pageNumber] ?? ''
+  const legacyMarginText = htmlToPlainMarginText(marginDocContent)
+  const visibleDrawings = pageDrawings.filter((d) => marginEnabled || !isDrawingInMargin(d))
+  const [marginCropDrop, setMarginCropDrop] = useState(false)
 
   const isLinkingActive =
     Boolean(linkingFromNoteId) ||
@@ -864,6 +885,11 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
               }
             })
           )
+          window.dispatchEvent(
+            new CustomEvent('knote:notify', {
+              detail: `已將「${pendingWordAnchor.text.slice(0, 14)}${pendingWordAnchor.text.length > 14 ? '…' : ''}」雙向連結至第 ${pageNumber} 頁`
+            })
+          )
           if (mode === 'link') setMode('select')
           return
         }
@@ -1120,12 +1146,13 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       return
     }
 
-    // Mode 0: Lightweight Pen Freehand Drawing
+    // Mode 0: Lightweight Pen Freehand Drawing (works across slide + right extended canvas!)
     if (mode === 'pen') {
       e.preventDefault()
       const rect = canvasArea.getBoundingClientRect()
+      const maxDrawX = marginEnabled ? 1 + MARGIN_EXTRA_RATIO : 1
       const startPt: DrawingPoint = {
-        xRatio: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        xRatio: Math.max(0, Math.min(maxDrawX, (e.clientX - rect.left) / rect.width)),
         yRatio: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
       }
       const pts: DrawingPoint[] = [startPt]
@@ -1133,7 +1160,7 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
 
       const onMove = (ev: PointerEvent) => {
         const nextPt: DrawingPoint = {
-          xRatio: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+          xRatio: Math.max(0, Math.min(maxDrawX, (ev.clientX - rect.left) / rect.width)),
           yRatio: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
         }
         const last = pts[pts.length - 1]
@@ -1167,12 +1194,13 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       return
     }
 
-    // Mode 0a: Straight Vector Arrow Drawing (drag start -> end)
+    // Mode 0a: Straight Vector Arrow Drawing (drag start -> end across slide + extended canvas)
     if (mode === 'arrow') {
       e.preventDefault()
       const rect = canvasArea.getBoundingClientRect()
+      const maxDrawX = marginEnabled ? 1 + MARGIN_EXTRA_RATIO : 1
       const startPt: DrawingPoint = {
-        xRatio: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        xRatio: Math.max(0, Math.min(maxDrawX, (e.clientX - rect.left) / rect.width)),
         yRatio: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
       }
       let endPt: DrawingPoint = { ...startPt }
@@ -1180,7 +1208,7 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
 
       const onMove = (ev: PointerEvent) => {
         endPt = {
-          xRatio: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+          xRatio: Math.max(0, Math.min(maxDrawX, (ev.clientX - rect.left) / rect.width)),
           yRatio: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
         }
         setArrowDraft([startPt, endPt])
@@ -1210,18 +1238,19 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       return
     }
 
-    // Mode 0b: Rectangle or Ellipse Shape Drawing
+    // Mode 0b: Rectangle or Ellipse Shape Drawing (across slide + extended canvas)
     if (mode === 'rect' || mode === 'ellipse') {
       e.preventDefault()
       const kind = mode
       const rect = canvasArea.getBoundingClientRect()
-      const startX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+      const maxDrawX = marginEnabled ? 1 + MARGIN_EXTRA_RATIO : 1
+      const startX = Math.max(0, Math.min(maxDrawX, (e.clientX - rect.left) / rect.width))
       const startY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
       let latest: HighlightRect = { xRatio: startX, yRatio: startY, widthRatio: 0, heightRatio: 0 }
       setShapeDraft(latest)
 
       const onMove = (ev: PointerEvent) => {
-        const curX = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
+        const curX = Math.max(0, Math.min(maxDrawX, (ev.clientX - rect.left) / rect.width))
         const curY = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
         latest = {
           xRatio: Math.min(startX, curX),
@@ -1722,6 +1751,51 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
     }
   }
 
+  const handleMarginPointerDown = (e: React.PointerEvent) => {
+    if (mode === 'pen' || mode === 'arrow' || mode === 'rect' || mode === 'ellipse') {
+      e.stopPropagation()
+      handleCanvasPointerDown(e)
+    }
+  }
+
+  const handleMarginDoubleClick = (e: React.MouseEvent) => {
+    if (mode === 'select' && !isLinkingActive) {
+      e.stopPropagation()
+      spawnNoteAtEvent(e, true)
+    }
+  }
+
+  const handleMarginDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes(CROP_MIME_TYPE)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setMarginCropDrop(false)
+    const raw = e.dataTransfer.getData(CROP_MIME_TYPE)
+    const canvasArea = canvasAreaRef.current
+    if (!raw || !canvasArea) return
+    try {
+      const payload = JSON.parse(raw) as CropDragPayload
+      const r = canvasArea.getBoundingClientRect()
+      const dropX = Math.max(1.01, Math.min(1 + MARGIN_EXTRA_RATIO - 0.14, (e.clientX - r.left) / Math.max(1, r.width)))
+      const dropY = Math.max(0.02, Math.min(0.82, (e.clientY - r.top) / Math.max(1, r.height)))
+      addFloatingImage({
+        scope: 'slide',
+        page: pageNumber,
+        sourcePage: payload.page,
+        sourcePdfPath: payload.pdfPath,
+        sourcePdfName: payload.pdfName,
+        sourceDocHash: payload.docHash,
+        sourceRect: payload.rect,
+        dataUrl: payload.dataUrl,
+        xRatio: dropX,
+        yRatio: dropY,
+        widthRatio: 0.34
+      })
+    } catch {
+      // ignore
+    }
+  }
+
   const handleMarginClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     setActiveMarginPage(pageNumber)
@@ -1737,28 +1811,49 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
       const canvasArea = canvasAreaRef.current
       if (!canvasArea) return
       const rect = canvasArea.getBoundingClientRect()
-      const yRatio = Math.max(0.02, Math.min(0.94, (e.clientY - rect.top) / rect.height))
+      const xRatio = Math.max(1.02, Math.min(1 + MARGIN_EXTRA_RATIO - 0.25, (e.clientX - rect.left) / rect.width))
+      const yRatio = Math.max(0.02, Math.min(0.92, (e.clientY - rect.top) / rect.height))
+      const noteId = addNote({
+        page: pageNumber,
+        xRatio,
+        yRatio,
+        widthRatio: 0.36,
+        startEditing: true
+      })
       addLink({
         page: pageNumber,
-        sourceXRatio: 1.01,
-        sourceYRatio: yRatio,
+        sourceNoteId: noteId,
+        sourceXRatio: xRatio,
+        sourceYRatio: yRatio + 0.03,
         targetXRatio: pendingLinkTarget.xRatio,
         targetYRatio: pendingLinkTarget.yRatio,
         targetText: pendingLinkTarget.text,
         targetRects: pendingLinkTarget.rects
       })
-      appendQuoteToMarginDoc(pageNumber, pendingLinkTarget.text)
       setMode('select')
     }
   }
 
-  const handleMarginDocChange = useCallback(
-    (html: string, recordHistory?: boolean) => {
-      setPageDoc(pageNumber, html, recordHistory)
-      bumpAnchorLayout()
-    },
-    [pageNumber, setPageDoc, bumpAnchorLayout]
-  )
+  const handleConvertLegacyMarginDoc = () => {
+    if (!legacyMarginText) return
+    addNote({
+      page: pageNumber,
+      xRatio: 1.03,
+      yRatio: 0.06,
+      widthRatio: 0.38,
+      content: legacyMarginText,
+      color: 'white',
+      startEditing: false
+    })
+    setPageDoc(pageNumber, '', true)
+    window.dispatchEvent(
+      new CustomEvent('knote:notify', { detail: '已將舊版留白文字轉為自由文字貼' })
+    )
+  }
+
+  // Silence unused warning for helper no longer needed in canvas mode
+  void appendQuoteToMarginDoc
+  void jumpToMarginAnchor
 
   const maxRightRatio = marginEnabled ? 1 + MARGIN_EXTRA_RATIO : 1.0
   const visibleNotes = pageNotes.filter((n) => marginEnabled || n.xRatio < 0.98)
@@ -2085,186 +2180,6 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
               />
             ))}
 
-            {/* Lightweight Freehand Pen, Vector Arrow, Rect & Ellipse Drawings SVG Layer */}
-            {(pageDrawings.length > 0 || penDraft || arrowDraft || shapeDraft) && (
-              <svg
-                className={`drawings-svg-layer ${mode === 'eraser' ? 'eraser-active' : ''}`}
-                width={pageWidth}
-                height={pageHeight}
-              >
-                {pageDrawings.map((d: DrawingItem) => {
-                  const strokePx = d.strokeWidth * scale
-                  const onErase = (e: React.MouseEvent) => {
-                    if (mode !== 'eraser') return
-                    e.stopPropagation()
-                    deleteDrawing(d.id)
-                  }
-                  if (d.kind === 'pen' && d.points && d.points.length >= 2) {
-                    const pathD = d.points
-                      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.xRatio * pageWidth} ${pt.yRatio * pageHeight}`)
-                      .join(' ')
-                    return (
-                      <g key={d.id} className="drawing-item-g" onClick={onErase}>
-                        {mode === 'eraser' && (
-                          <path d={pathD} fill="none" stroke="transparent" strokeWidth={Math.max(14, strokePx + 10)} />
-                        )}
-                        <path
-                          d={pathD}
-                          fill="none"
-                          stroke={d.color}
-                          strokeWidth={strokePx}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </g>
-                    )
-                  }
-                  if (d.kind === 'arrow' && d.points && d.points.length >= 2) {
-                    const p1 = d.points[0]
-                    const p2 = d.points[d.points.length - 1]
-                    const x1 = p1.xRatio * pageWidth
-                    const y1 = p1.yRatio * pageHeight
-                    const x2 = p2.xRatio * pageWidth
-                    const y2 = p2.yRatio * pageHeight
-                    const ang = Math.atan2(y2 - y1, x2 - x1)
-                    const headLen = Math.max(9, strokePx * 4.2)
-                    const spread = Math.PI / 6
-                    const hx1 = x2 - headLen * Math.cos(ang - spread)
-                    const hy1 = y2 - headLen * Math.sin(ang - spread)
-                    const hx2 = x2 - headLen * Math.cos(ang + spread)
-                    const hy2 = y2 - headLen * Math.sin(ang + spread)
-                    return (
-                      <g key={d.id} className="drawing-item-g" onClick={onErase}>
-                        {mode === 'eraser' && (
-                          <line
-                            x1={x1}
-                            y1={y1}
-                            x2={x2}
-                            y2={y2}
-                            stroke="transparent"
-                            strokeWidth={Math.max(16, strokePx + 12)}
-                          />
-                        )}
-                        <line
-                          x1={x1}
-                          y1={y1}
-                          x2={x2}
-                          y2={y2}
-                          stroke={d.color}
-                          strokeWidth={strokePx}
-                          strokeLinecap="round"
-                        />
-                        <polygon points={`${x2},${y2} ${hx1},${hy1} ${hx2},${hy2}`} fill={d.color} />
-                      </g>
-                    )
-                  }
-                  if (d.kind === 'rect' && d.rect) {
-                    return (
-                      <g key={d.id} className="drawing-item-g" onClick={onErase}>
-                        <rect
-                          x={d.rect.xRatio * pageWidth}
-                          y={d.rect.yRatio * pageHeight}
-                          width={d.rect.widthRatio * pageWidth}
-                          height={d.rect.heightRatio * pageHeight}
-                          rx={4}
-                          fill="none"
-                          stroke={d.color}
-                          strokeWidth={strokePx}
-                        />
-                      </g>
-                    )
-                  }
-                  if (d.kind === 'ellipse' && d.rect) {
-                    return (
-                      <g key={d.id} className="drawing-item-g" onClick={onErase}>
-                        <ellipse
-                          cx={(d.rect.xRatio + d.rect.widthRatio / 2) * pageWidth}
-                          cy={(d.rect.yRatio + d.rect.heightRatio / 2) * pageHeight}
-                          rx={(d.rect.widthRatio / 2) * pageWidth}
-                          ry={(d.rect.heightRatio / 2) * pageHeight}
-                          fill="none"
-                          stroke={d.color}
-                          strokeWidth={strokePx}
-                        />
-                      </g>
-                    )
-                  }
-                  return null
-                })}
-
-                {penDraft && penDraft.length >= 2 && (
-                  <path
-                    d={penDraft
-                      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.xRatio * pageWidth} ${pt.yRatio * pageHeight}`)
-                      .join(' ')}
-                    fill="none"
-                    stroke={activeDrawColor}
-                    strokeWidth={activeDrawWidth * scale}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-
-                {arrowDraft && (() => {
-                  const [p1, p2] = arrowDraft
-                  const x1 = p1.xRatio * pageWidth
-                  const y1 = p1.yRatio * pageHeight
-                  const x2 = p2.xRatio * pageWidth
-                  const y2 = p2.yRatio * pageHeight
-                  const strokePx = activeDrawWidth * scale
-                  const ang = Math.atan2(y2 - y1, x2 - x1)
-                  const headLen = Math.max(9, strokePx * 4.2)
-                  const spread = Math.PI / 6
-                  const hx1 = x2 - headLen * Math.cos(ang - spread)
-                  const hy1 = y2 - headLen * Math.sin(ang - spread)
-                  const hx2 = x2 - headLen * Math.cos(ang + spread)
-                  const hy2 = y2 - headLen * Math.sin(ang + spread)
-                  return (
-                    <g opacity={0.85}>
-                      <line
-                        x1={x1}
-                        y1={y1}
-                        x2={x2}
-                        y2={y2}
-                        stroke={activeDrawColor}
-                        strokeWidth={strokePx}
-                        strokeLinecap="round"
-                        strokeDasharray="6 3"
-                      />
-                      <polygon points={`${x2},${y2} ${hx1},${hy1} ${hx2},${hy2}`} fill={activeDrawColor} />
-                    </g>
-                  )
-                })()}
-
-                {shapeDraft && mode === 'rect' && (
-                  <rect
-                    x={shapeDraft.xRatio * pageWidth}
-                    y={shapeDraft.yRatio * pageHeight}
-                    width={shapeDraft.widthRatio * pageWidth}
-                    height={shapeDraft.heightRatio * pageHeight}
-                    rx={4}
-                    fill="none"
-                    stroke={activeDrawColor}
-                    strokeWidth={activeDrawWidth * scale}
-                    strokeDasharray="5 3"
-                  />
-                )}
-
-                {shapeDraft && mode === 'ellipse' && (
-                  <ellipse
-                    cx={(shapeDraft.xRatio + shapeDraft.widthRatio / 2) * pageWidth}
-                    cy={(shapeDraft.yRatio + shapeDraft.heightRatio / 2) * pageHeight}
-                    rx={(shapeDraft.widthRatio / 2) * pageWidth}
-                    ry={(shapeDraft.heightRatio / 2) * pageHeight}
-                    fill="none"
-                    stroke={activeDrawColor}
-                    strokeWidth={activeDrawWidth * scale}
-                    strokeDasharray="5 3"
-                  />
-                )}
-              </svg>
-            )}
-
             {/* GoodNotes 6 Study Masking Tapes */}
             {pageTapes.map((tape) => {
               const revealed = Boolean(revealedTapeIds[tape.id])
@@ -2496,27 +2411,236 @@ export const PdfPageView: React.FC<PdfPageViewProps> = React.memo(({
           </div>
         </div>
 
-        {/* Unified Right Margin */}
+        {/* Pure GoodNotes Extended Right Canvas (Handwriting / Shapes / Sticky Notes / Pinned Crops) */}
         {marginEnabled && (
           <div
-            className="pdf-margin-strip"
+            className={`pdf-margin-strip is-canvas-ext ${marginCropDrop ? 'crop-drop-active' : ''}`}
             style={{ width: `${marginWidth}px`, height: `${pageHeight}px` }}
+            onPointerDown={handleMarginPointerDown}
             onClick={handleMarginClick}
-            onScroll={bumpAnchorLayout}
+            onDoubleClick={handleMarginDoubleClick}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(CROP_MIME_TYPE)) {
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'copy'
+                setMarginCropDrop(true)
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget === e.target) setMarginCropDrop(false)
+            }}
+            onDrop={handleMarginDrop}
           >
-            <MarginDocEditor
-              scope="margin"
-              pageNumber={pageNumber}
-              docHash={docHash}
-              value={marginDocContent}
-              disabledPointer={mode === 'type'}
-              placeholder="記錄本頁重點，或直接把投影片截圖拖進來"
-              onChange={handleMarginDocChange}
-              onFocusEditor={() => setActiveMarginPage(pageNumber)}
-              onLayoutChange={bumpAnchorLayout}
-              onJumpToSlide={onJumpToSlide}
-            />
+            {legacyMarginText && (
+              <div
+                className="pdf-margin-legacy-card"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                <div className="pdf-margin-legacy-head">
+                  <span>舊版留白文字</span>
+                  <button
+                    type="button"
+                    className="pdf-margin-legacy-btn"
+                    onClick={handleConvertLegacyMarginDoc}
+                  >
+                    轉為自由文字貼
+                  </button>
+                </div>
+                <div className="pdf-margin-legacy-body">{legacyMarginText}</div>
+              </div>
+            )}
+            {!legacyMarginText &&
+              pageNumber === 1 &&
+              pageNotes.every((n) => n.xRatio < 0.98) &&
+              pageSlideImages.every((im) => im.xRatio < 0.98) &&
+              !pageDrawings.some(isDrawingInMargin) && (
+                <span className="pdf-margin-ext-hint" aria-hidden="true">
+                  延伸畫布 · 手繪 / 雙擊打字 / 拖入截圖
+                </span>
+              )}
           </div>
+        )}
+
+        {/* Lightweight Freehand Pen, Vector Arrow, Rect & Ellipse Drawings SVG Layer (Full Shell Width) */}
+        {(visibleDrawings.length > 0 || penDraft || arrowDraft || shapeDraft) && (
+          <svg
+            className={`drawings-svg-layer ${mode === 'eraser' ? 'eraser-active' : ''}`}
+            width={pageWidth + marginWidth}
+            height={pageHeight}
+          >
+            {visibleDrawings.map((d: DrawingItem) => {
+              const strokePx = d.strokeWidth * scale
+              const onErase = (e: React.MouseEvent) => {
+                if (mode !== 'eraser') return
+                e.stopPropagation()
+                deleteDrawing(d.id)
+              }
+              if (d.kind === 'pen' && d.points && d.points.length >= 2) {
+                const pathD = d.points
+                  .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.xRatio * pageWidth} ${pt.yRatio * pageHeight}`)
+                  .join(' ')
+                return (
+                  <g key={d.id} className="drawing-item-g" onClick={onErase}>
+                    {mode === 'eraser' && (
+                      <path d={pathD} fill="none" stroke="transparent" strokeWidth={Math.max(14, strokePx + 10)} />
+                    )}
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={d.color}
+                      strokeWidth={strokePx}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                )
+              }
+              if (d.kind === 'arrow' && d.points && d.points.length >= 2) {
+                const p1 = d.points[0]
+                const p2 = d.points[d.points.length - 1]
+                const x1 = p1.xRatio * pageWidth
+                const y1 = p1.yRatio * pageHeight
+                const x2 = p2.xRatio * pageWidth
+                const y2 = p2.yRatio * pageHeight
+                const ang = Math.atan2(y2 - y1, x2 - x1)
+                const headLen = Math.max(9, strokePx * 4.2)
+                const spread = Math.PI / 6
+                const hx1 = x2 - headLen * Math.cos(ang - spread)
+                const hy1 = y2 - headLen * Math.sin(ang - spread)
+                const hx2 = x2 - headLen * Math.cos(ang + spread)
+                const hy2 = y2 - headLen * Math.sin(ang + spread)
+                return (
+                  <g key={d.id} className="drawing-item-g" onClick={onErase}>
+                    {mode === 'eraser' && (
+                      <line
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke="transparent"
+                        strokeWidth={Math.max(16, strokePx + 12)}
+                      />
+                    )}
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={d.color}
+                      strokeWidth={strokePx}
+                      strokeLinecap="round"
+                    />
+                    <polygon points={`${x2},${y2} ${hx1},${hy1} ${hx2},${hy2}`} fill={d.color} />
+                  </g>
+                )
+              }
+              if (d.kind === 'rect' && d.rect) {
+                return (
+                  <g key={d.id} className="drawing-item-g" onClick={onErase}>
+                    <rect
+                      x={d.rect.xRatio * pageWidth}
+                      y={d.rect.yRatio * pageHeight}
+                      width={d.rect.widthRatio * pageWidth}
+                      height={d.rect.heightRatio * pageHeight}
+                      rx={4}
+                      fill="none"
+                      stroke={d.color}
+                      strokeWidth={strokePx}
+                    />
+                  </g>
+                )
+              }
+              if (d.kind === 'ellipse' && d.rect) {
+                return (
+                  <g key={d.id} className="drawing-item-g" onClick={onErase}>
+                    <ellipse
+                      cx={(d.rect.xRatio + d.rect.widthRatio / 2) * pageWidth}
+                      cy={(d.rect.yRatio + d.rect.heightRatio / 2) * pageHeight}
+                      rx={(d.rect.widthRatio / 2) * pageWidth}
+                      ry={(d.rect.heightRatio / 2) * pageHeight}
+                      fill="none"
+                      stroke={d.color}
+                      strokeWidth={strokePx}
+                    />
+                  </g>
+                )
+              }
+              return null
+            })}
+
+            {penDraft && penDraft.length >= 2 && (
+              <path
+                d={penDraft
+                  .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.xRatio * pageWidth} ${pt.yRatio * pageHeight}`)
+                  .join(' ')}
+                fill="none"
+                stroke={activeDrawColor}
+                strokeWidth={activeDrawWidth * scale}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+
+            {arrowDraft && (() => {
+              const [p1, p2] = arrowDraft
+              const x1 = p1.xRatio * pageWidth
+              const y1 = p1.yRatio * pageHeight
+              const x2 = p2.xRatio * pageWidth
+              const y2 = p2.yRatio * pageHeight
+              const strokePx = activeDrawWidth * scale
+              const ang = Math.atan2(y2 - y1, x2 - x1)
+              const headLen = Math.max(9, strokePx * 4.2)
+              const spread = Math.PI / 6
+              const hx1 = x2 - headLen * Math.cos(ang - spread)
+              const hy1 = y2 - headLen * Math.sin(ang - spread)
+              const hx2 = x2 - headLen * Math.cos(ang + spread)
+              const hy2 = y2 - headLen * Math.sin(ang + spread)
+              return (
+                <g opacity={0.85}>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={activeDrawColor}
+                    strokeWidth={strokePx}
+                    strokeLinecap="round"
+                    strokeDasharray="6 3"
+                  />
+                  <polygon points={`${x2},${y2} ${hx1},${hy1} ${hx2},${hy2}`} fill={activeDrawColor} />
+                </g>
+              )
+            })()}
+
+            {shapeDraft && mode === 'rect' && (
+              <rect
+                x={shapeDraft.xRatio * pageWidth}
+                y={shapeDraft.yRatio * pageHeight}
+                width={shapeDraft.widthRatio * pageWidth}
+                height={shapeDraft.heightRatio * pageHeight}
+                rx={4}
+                fill="none"
+                stroke={activeDrawColor}
+                strokeWidth={activeDrawWidth * scale}
+                strokeDasharray="5 3"
+              />
+            )}
+
+            {shapeDraft && mode === 'ellipse' && (
+              <ellipse
+                cx={(shapeDraft.xRatio + shapeDraft.widthRatio / 2) * pageWidth}
+                cy={(shapeDraft.yRatio + shapeDraft.heightRatio / 2) * pageHeight}
+                rx={(shapeDraft.widthRatio / 2) * pageWidth}
+                ry={(shapeDraft.heightRatio / 2) * pageHeight}
+                fill="none"
+                stroke={activeDrawColor}
+                strokeWidth={activeDrawWidth * scale}
+                strokeDasharray="5 3"
+              />
+            )}
+          </svg>
         )}
 
         {/* SVG Arrow Links Layer (lines sit beneath text boxes so text boxes remain 100% clickable) */}

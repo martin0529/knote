@@ -318,9 +318,17 @@ export async function exportAnnotatedPdfBytes(
     const pageSlideImages = (annotations.slideImages ?? []).filter((img) => img.page === pageNumber)
     const pageDocText = (annotations.pageDocs?.[pageNumber] ?? '').trim()
 
+    const hasMarginDrawings = pageDrawings.some(
+      (d) =>
+        (d.rect && (d.rect.xRatio >= 0.99 || d.rect.xRatio + d.rect.widthRatio > 1.01)) ||
+        (d.points && d.points.some((pt) => pt.xRatio > 1.01))
+    )
+    const hasMarginImages = pageSlideImages.some((im) => im.xRatio >= 0.98)
     const hasMarginNotes =
       pageNotes.some((n) => n.xRatio >= 0.98 || n.xRatio + n.widthRatio > 1.02) ||
       pageDocText.length > 0 ||
+      hasMarginDrawings ||
+      hasMarginImages ||
       pageLinks.some((l) => l.sourceXRatio >= 0.98)
     const expandMargin = hasMarginNotes || (includeMargin && annotations.marginEnabled)
 
